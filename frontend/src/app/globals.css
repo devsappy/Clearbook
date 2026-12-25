@@ -416,6 +416,10 @@ body {
   color: hsl(var(--foreground));
   border-color: hsl(var(--border));
 }
+.fy-dark [data-composer] textarea {
+  background-color: transparent !important;
+  border-color: transparent !important;
+}
 
 .fy-on-dark-pill {
   background-color: #ffffff !important;

@@ -624,6 +624,7 @@ export function NirvulWorkspace() {
             {currentTab === 'ai_assistant' && (
               <AiAssistantView
                 merchantName={merchant?.name}
+                userName={user?.name}
                 userRole={user?.role}
                 onOpenTab={(tab) => handleTabChange(tab)}
                 showToast={showToast}
