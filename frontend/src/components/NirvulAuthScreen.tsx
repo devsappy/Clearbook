@@ -14,15 +14,26 @@ interface NirvulAuthScreenProps {
   onAuthenticated?: () => void;
 }
 
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  google_not_configured:
+    'Google OAuth is not configured on the server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel and redeploy.',
+  google_cancelled: 'Google sign-in was cancelled.',
+  google_state_invalid: 'Google sign-in session expired or could not be verified. Please try again.',
+  google_exchange_failed: 'Could not complete Google authentication. Please verify your OAuth redirect URI and try again.',
+  google_email_unverified: 'Your Google account email must be verified with Google before signing in.',
+  account_disabled: 'This account is currently disabled. Please contact your workspace administrator.',
+};
+
 export function NirvulAuthScreen({
   initialMode = 'signin',
   backgroundImageSrc = DEFAULT_LOGIN_BACKGROUND,
   onAuthenticated,
 }: NirvulAuthScreenProps) {
   const router = useRouter();
-  const ssoEnabled = process.env.NEXT_PUBLIC_SSO_ENABLED === 'true';
+  const appleSsoEnabled = process.env.NEXT_PUBLIC_APPLE_SSO_ENABLED === 'true';
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [selectedPlan, setSelectedPlan] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
@@ -49,9 +60,18 @@ export function NirvulAuthScreen({
     if (qMode === 'register' || qMode === 'forgot' || qMode === 'signin') {
       setMode(qMode);
     }
+    const authErr = params.get('auth_error');
+    if (authErr) {
+      setError(AUTH_ERROR_MESSAGES[authErr] || 'Google sign-in failed. Please try again.');
+      params.delete('auth_error');
+      const cleanQuery = params.toString();
+      const nextUrl = cleanQuery ? `${window.location.pathname}?${cleanQuery}` : window.location.pathname;
+      window.history.replaceState(null, '', nextUrl);
+    }
     const storedPlan = sessionStorage.getItem('nirvul_selected_plan');
     if (params.get('plan') === 'plus' || storedPlan === 'plus') {
       setMode('register');
+      setSelectedPlan('plus');
       setNotice('Clearbook Plus selected ($6.4/mo). Create your store account below to get started.');
     }
     if (storedPlan) {
@@ -259,6 +279,14 @@ export function NirvulAuthScreen({
     </div>
   );
 
+  const googleQuery = new URLSearchParams({
+    mode: mode === 'register' ? 'register' : 'signin',
+  });
+  if (selectedPlan) {
+    googleQuery.set('plan', selectedPlan);
+  }
+  const googleSsoHref = `/api/auth/sso/google?${googleQuery.toString()}`;
+
   return (
     <HexuiLogin3
       mode={mode}
@@ -266,7 +294,9 @@ export function NirvulAuthScreen({
       error={error}
       notice={notice}
       loading={loading}
-      ssoEnabled={ssoEnabled}
+      ssoEnabled={true}
+      appleSsoEnabled={appleSsoEnabled}
+      googleSsoHref={googleSsoHref}
       backgroundImageSrc={backgroundImageSrc}
       backgroundAlt="Clearbook workspace background"
       brandSlot={
