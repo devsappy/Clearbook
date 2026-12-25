@@ -168,7 +168,13 @@ def open_db(target: Optional[str] = None):
                     )
                     flags = cur.fetchone() or {}
                     has_schema = bool(flags.get("has_merchants"))
-                    already_migrated = all(bool(flags.get(k)) for k in ("has_merchants", "has_idem", "has_wh", "has_sess_col", "has_prod_img"))
+                    already_migrated = bool(
+                        flags.get("has_merchants")
+                        and flags.get("has_idem")
+                        and flags.get("has_wh")
+                        and flags.get("has_sess_col")
+                        and flags.get("has_prod_img")
+                    )
                     if not has_schema:
                         logger.info("Initializing Supabase schema from supabase/schema.sql...")
                         schema_sql = _get_schema_sql(is_pg=True)

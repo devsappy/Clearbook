@@ -47,3 +47,53 @@ def test_degraded_lifespan_returns_health_and_503_json_instead_of_crashing(monke
             assert "DATABASE_URL" in res.json()["detail"]
     finally:
         db_session.open_db(":memory:")
+
+
+def test_open_db_pg_boot_check_does_not_call_shadowed_all(monkeypatch):
+    import psycopg2.pool as pg_pool_mod
+
+    class FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql, params=None):
+            self.last_sql = sql
+
+        def fetchone(self):
+            return {
+                "has_merchants": True,
+                "has_idem": True,
+                "has_wh": True,
+                "has_sess_col": True,
+                "has_prod_img": True,
+            }
+
+    class FakeConn:
+        autocommit = True
+        closed = 0
+
+        def cursor(self):
+            return FakeCursor()
+
+    class FakePool:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def getconn(self):
+            return FakeConn()
+
+        def putconn(self, conn, close=False):
+            pass
+
+        def closeall(self):
+            pass
+
+    monkeypatch.setattr(pg_pool_mod, "ThreadedConnectionPool", FakePool)
+    try:
+        pool = db_session.open_db("postgresql://u:p%401@host:6543/postgres")
+        assert isinstance(pool, FakePool)
+    finally:
+        db_session.open_db(":memory:")
