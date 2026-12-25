@@ -7,6 +7,7 @@ import { useAppTheme } from '@/lib/themeContext';
 import {
   AlertTriangle,
   Bell,
+  BotMessageSquare,
   Calendar,
   ChevronDown,
   Menu,
@@ -14,7 +15,6 @@ import {
   Plus,
   RotateCw,
   Search,
-  Sparkles,
   Sun,
 } from 'lucide-react';
 
@@ -300,7 +300,7 @@ export function Header({
               : 'bg-card border border-border/70 hover:bg-[var(--fy-soft)] text-foreground'
           }`}
         >
-          <Sparkles className={`w-3.5 h-3.5 ${currentTab === 'ai_assistant' ? 'text-white' : 'text-[var(--fy-mark)]'}`} aria-hidden="true" />
+          <BotMessageSquare className={`w-3.5 h-3.5 ${currentTab === 'ai_assistant' ? 'text-white' : 'text-[var(--fy-mark)]'}`} aria-hidden="true" />
           <span className="hidden sm:inline">AI Assistant</span>
         </button>
 

@@ -4,11 +4,11 @@ import * as React from "react";
 import {
   ArrowUp,
   BookOpen,
+  BotMessageSquare,
   ChevronRight,
   ExternalLink,
   FileText,
   Paperclip,
-  Sparkles,
   Square,
   X,
 } from "lucide-react";
@@ -467,7 +467,7 @@ export function CitedAnswerChatInput({
       >
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
-            <Sparkles className="size-4 text-foreground/75 dark:text-[#b6d5d3]" aria-hidden="true" />
+            <BotMessageSquare className="size-4 text-foreground/75 dark:text-[#b6d5d3]" aria-hidden="true" />
             {attachedFileName && (
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-border dark:border-white/10 bg-muted dark:bg-white/[0.08] px-2.5 py-0.5 text-[11.5px] font-medium text-foreground">
                 <FileText className="size-3 text-[#0fd4c8]" aria-hidden="true" />
