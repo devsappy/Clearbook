@@ -94,6 +94,7 @@ def test_production_env_never_writes_sample_fallback(monkeypatch):
 
 def test_shopify_graphql_2026_01_pagination_all_variants_and_delete_sync(monkeypatch):
     monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("TOKEN_ENCRYPTION_KEY", "test-production-encryption-key-32b")
     m_id, _ = _setup_owner()
     assert client.post("/api/integrations/shopify", json={
         "myshopify_domain": "dhaka-threads.myshopify.com",
@@ -277,6 +278,7 @@ def test_shopify_graphql_2026_01_pagination_all_variants_and_delete_sync(monkeyp
 
 def test_public_storefront_redirect_pagination_and_no_fake_stock(monkeypatch):
     monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("TOKEN_ENCRYPTION_KEY", "test-production-encryption-key-32b")
     m_id, _ = _setup_owner()
     assert client.post("/api/integrations/shopify", json={
         "store_url": "https://dhaka-threads.myshopify.com",
