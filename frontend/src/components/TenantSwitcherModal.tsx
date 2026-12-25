@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '@/lib/api';
 import { ShieldIcon, SearchIcon, CheckIcon } from './icons';
+import { useEscapeKey } from '@/lib/useEscapeKey';
 
 interface Tenant {
   id: number;
@@ -30,6 +31,7 @@ export function TenantSwitcherModal({
   onSelectTenant,
   activeMerchantId,
 }: TenantSwitcherModalProps) {
+  useEscapeKey(isOpen, onClose);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
@@ -40,7 +42,7 @@ export function TenantSwitcherModal({
     api
       .get<{ tenants: Tenant[] }>('/api/admin/tenants')
       .then((res) => setTenants(res.tenants || []))
-      .catch((err) => console.error(err))
+      .catch(() => setTenants([]))
       .finally(() => setLoading(false));
   }, [isOpen]);
 
@@ -53,7 +55,7 @@ export function TenantSwitcherModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#00432C]/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-[#00432C]/60 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-[#FFFFFF] rounded-3xl max-w-md w-full p-6 shadow-2xl border border-[#E5EAE7] flex flex-col gap-4 animate-in fade-in zoom-in-95 duration-150">
         
         <div className="flex items-center justify-between border-b border-[#E5EAE7] pb-3">

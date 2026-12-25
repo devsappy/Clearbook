@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { CloseIcon, PlusIcon } from './icons';
 import { api } from '@/lib/api';
+import { useCurrency } from '@/lib/currencyContext';
+import { useEscapeKey } from '@/lib/useEscapeKey';
 
 interface ExpenseModalProps {
   isOpen: boolean;
@@ -11,6 +13,8 @@ interface ExpenseModalProps {
 }
 
 export function ExpenseModal({ isOpen, onClose, onSuccess }: ExpenseModalProps) {
+  useEscapeKey(isOpen, onClose);
+  const { symbol } = useCurrency();
   const [head, setHead] = useState('packaging');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -37,7 +41,7 @@ export function ExpenseModal({ isOpen, onClose, onSuccess }: ExpenseModalProps) 
         date,
         note: note || 'Offline expense recorded',
       });
-      onSuccess(`Successfully recorded ৳${val} for ${head}!`);
+      onSuccess(`Successfully recorded ${symbol}${val} for ${head}!`);
       onClose();
     } catch (err: any) {
       setError(err.message || 'Failed to record expense');
@@ -47,7 +51,7 @@ export function ExpenseModal({ isOpen, onClose, onSuccess }: ExpenseModalProps) 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-xs p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-sm p-4">
       <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-3xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col">
         {/* Header */}
         <div className="px-6 py-4 border-b border-[#E5EAE7] flex items-center justify-between bg-[#FAFCF9]">
@@ -88,7 +92,7 @@ export function ExpenseModal({ isOpen, onClose, onSuccess }: ExpenseModalProps) 
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#025033] mb-1">Amount in Taka (৳)</label>
+            <label className="block text-xs font-semibold text-[#025033] mb-1">Amount ({symbol.trim()})</label>
             <input
               type="number"
               step="any"
@@ -126,7 +130,7 @@ export function ExpenseModal({ isOpen, onClose, onSuccess }: ExpenseModalProps) 
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] font-bold text-xs py-2.5 rounded-xl transition shadow-xs flex items-center justify-center gap-1.5"
+              className="w-full bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] font-bold text-xs py-2.5 rounded-xl transition shadow-sm flex items-center justify-center gap-1.5"
             >
               <PlusIcon className="w-3.5 h-3.5" />
               <span>{loading ? 'Posting Journal...' : 'Post Balanced Expense Entry'}</span>

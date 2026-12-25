@@ -1,8 +1,54 @@
 'use client';
 
 import React, { useState } from 'react';
-import { WhatsAppIcon, CloseIcon, CheckIcon } from './icons';
-import { api } from '@/lib/api';
+import { WhatsAppIcon, CloseIcon, CheckIcon, AlertIcon, FileTextIcon, BarChartIcon } from './icons';
+
+function renderDrawerMessageText(text: string) {
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith('📝')) {
+    return (
+      <span className="flex items-start gap-1.5">
+        <FileTextIcon className="w-3.5 h-3.5 text-[#025033] shrink-0 mt-0.5" />
+        <span>{trimmed.slice('📝'.length).trimStart()}</span>
+      </span>
+    );
+  }
+  if (trimmed.startsWith('❌')) {
+    return (
+      <span className="flex items-start gap-1.5">
+        <CloseIcon className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
+        <span>{trimmed.slice('❌'.length).trimStart()}</span>
+      </span>
+    );
+  }
+  if (trimmed.startsWith('✅')) {
+    return (
+      <span className="flex items-start gap-1.5">
+        <CheckIcon className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+        <span>{trimmed.slice('✅'.length).trimStart()}</span>
+      </span>
+    );
+  }
+  if (trimmed.startsWith('📊')) {
+    return (
+      <span className="flex items-start gap-1.5">
+        <BarChartIcon className="w-3.5 h-3.5 text-[#025033] shrink-0 mt-0.5" />
+        <span>{trimmed.slice('📊'.length).trimStart()}</span>
+      </span>
+    );
+  }
+  if (trimmed.startsWith('Error:')) {
+    return (
+      <span className="flex items-start gap-1.5 text-red-700">
+        <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+        <span>{trimmed}</span>
+      </span>
+    );
+  }
+  return text;
+}
+import { apiWhatsApp } from '@/lib/api';
+import { useEscapeKey } from '@/lib/useEscapeKey';
 
 interface Message {
   sender: 'user' | 'bot';
@@ -17,10 +63,11 @@ interface WhatsAppDrawerProps {
 }
 
 export function WhatsAppDrawer({ isOpen, onClose, onSuccess }: WhatsAppDrawerProps) {
+  useEscapeKey(isOpen, onClose);
   const [messages, setMessages] = useState<Message[]>([
     {
       sender: 'bot',
-      text: 'আসসালামু আলাইকুম! আমি আপনার nirvul360 WhatsApp সহকারী।\n\nআপনি যেকোনো খরচের হিসাব বাংলায় লিখে পাঠাতে পারেন (যেমন: "প্যাকেজিং ৪০০ টাকা" বা "salary 15000")।\n\nঅথবা আজকের প্রফিট দেখতে "আজকের হিসাব" লিখুন।',
+      text: 'আসসালামু আলাইকুম! আমি আপনার Clearbook WhatsApp সহকারী।\n\nআপনি যেকোনো খরচের হিসাব বাংলায় লিখে পাঠাতে পারেন (যেমন: "প্যাকেজিং ৪০০ টাকা" বা "salary 15000")।\n\nঅথবা আজকের প্রফিট দেখতে "আজকের হিসাব" লিখুন।',
       time: 'Just now',
     },
   ]);
@@ -44,12 +91,9 @@ export function WhatsAppDrawer({ isOpen, onClose, onSuccess }: WhatsAppDrawerPro
     setLoading(true);
 
     try {
-      const res = await api.post('/webhooks/whatsapp', {
-        from: '8801711000001',
-        message: text,
-      });
+      const res = await apiWhatsApp.simulate(text);
 
-      const replies: string[] = res.replies || [res.message || 'মেসেজ গৃহীত হয়েছে।'];
+      const replies: string[] = res.replies && res.replies.length > 0 ? res.replies : ['মেসেজ গৃহীত হয়েছে।'];
       replies.forEach((r) => {
         setMessages((prev) => [
           ...prev,
@@ -69,7 +113,7 @@ export function WhatsAppDrawer({ isOpen, onClose, onSuccess }: WhatsAppDrawerPro
         ...prev,
         {
           sender: 'bot',
-          text: `⚠️ Error: ${err.message || 'Failed to process message'}`,
+          text: `Error: ${err.message || 'Failed to process message'}`,
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
@@ -79,16 +123,16 @@ export function WhatsAppDrawer({ isOpen, onClose, onSuccess }: WhatsAppDrawerPro
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#00432C]/60 backdrop-blur-2xs transition">
+    <div className="fixed inset-0 z-50 flex justify-end bg-[#00432C]/60 backdrop-blur-sm transition">
       <div className="w-full max-w-md bg-[#FAFCF9] h-full shadow-2xl border-l border-[#E5EAE7] flex flex-col justify-between">
         {/* Header */}
-        <div className="px-5 py-4 bg-[#025033] text-[#FFFFFF] flex items-center justify-between shadow-xs border-b border-[#00432C]">
+        <div className="px-5 py-4 bg-[#025033] text-[#FFFFFF] flex items-center justify-between shadow-sm border-b border-[#00432C]">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-full bg-[#05572F] flex items-center justify-center border border-[#3A8067]">
               <WhatsAppIcon className="w-5 h-5 text-[#FFFFFF]" />
             </div>
             <div className="flex flex-col">
-              <span className="font-bold text-sm leading-tight text-[#FFFFFF]">nirvul360 WhatsApp AI</span>
+              <span className="font-bold text-sm leading-tight text-[#FFFFFF]">Clearbook WhatsApp AI</span>
               <span className="text-[11px] text-[#CAE4D8]">2-step verified expense assistant</span>
             </div>
           </div>
@@ -107,13 +151,13 @@ export function WhatsAppDrawer({ isOpen, onClose, onSuccess }: WhatsAppDrawerPro
               }`}
             >
               <div
-                className={`p-3 rounded-2xl text-xs leading-relaxed whitespace-pre-wrap shadow-2xs ${
+                className={`p-3 rounded-2xl text-xs leading-relaxed whitespace-pre-wrap shadow-sm ${
                   m.sender === 'user'
                     ? 'bg-[#025033] text-[#FFFFFF] rounded-tr-xs'
                     : 'bg-[#FFFFFF] text-[#025033] border border-[#E5EAE7] rounded-tl-xs'
                 }`}
               >
-                {m.text}
+                {m.sender === 'user' ? m.text : renderDrawerMessageText(m.text)}
               </div>
               <span className="text-[9px] text-[#3A8067] mt-1 px-1">{m.time}</span>
             </div>
@@ -168,7 +212,7 @@ export function WhatsAppDrawer({ isOpen, onClose, onSuccess }: WhatsAppDrawerPro
           <button
             onClick={() => handleSend()}
             disabled={loading || !inputText.trim()}
-            className="bg-[#025033] hover:bg-[#05572F] disabled:opacity-50 text-[#FFFFFF] px-4 py-2 rounded-xl text-xs font-bold transition shadow-2xs"
+            className="bg-[#025033] hover:bg-[#05572F] disabled:opacity-50 text-[#FFFFFF] px-4 py-2 rounded-xl text-xs font-bold transition shadow-sm"
           >
             Send
           </button>

@@ -15,5 +15,8 @@
     "test:frontend": "npm run test --workspace=frontend",
     "test:backend": "pytest backend/tests/ -v",
     "seed:backend": "python backend/seed.py"
+  },
+  "devDependencies": {
+    "supabase": "^3.8.0"
   }
 }

@@ -33,7 +33,7 @@ def _format_dt(val: Any) -> str:
     return str(val)[:16].replace("T", ", ")
 
 @router.get("/overview")
-async def get_whatsapp_overview(current: Dict[str, Any] = Depends(get_current_user)):
+def get_whatsapp_overview(current: Dict[str, Any] = Depends(get_current_user)):
     """
     Returns connection telemetry, daily digest config, authorized senders,
     active pending draft, and 24-month confirmation audit log.
@@ -72,13 +72,17 @@ async def get_whatsapp_overview(current: Dict[str, Any] = Depends(get_current_us
     )
     ledger_sync = _format_dt(newest_journal["created_at"]) if newest_journal else today()
 
-    # 2. Daily digest configuration
+    # 2. Daily digest configuration (merge merchant-saved overrides if present)
+    from app.domain.merchants import get_settings as _get_merchant_settings
+    m_settings = _get_merchant_settings(m_id) or {}
+    wa_cfg = (m_settings.get("whatsapp") or {}) if isinstance(m_settings, dict) else {}
+    digest_cfg = wa_cfg.get("daily_digest") or {}
     daily_digest = {
-        "sends_at": "09:00",
-        "timezone": "Asia/Dhaka",
-        "language": "বাংলা",
-        "contains": "Yesterday's profit, returns, unresolved count",
-        "last_sent": f"{today()}, 09:00",
+        "sends_at": digest_cfg.get("sends_at") or "09:00",
+        "timezone": digest_cfg.get("timezone") or "Asia/Dhaka",
+        "language": digest_cfg.get("language") or "বাংলা",
+        "contains": digest_cfg.get("contains") or "Yesterday's profit, returns, unresolved count",
+        "last_sent": f"{today()}, {digest_cfg.get('sends_at') or '09:00'}",
     }
 
     # 3. Authorized senders list (from users table)
@@ -167,17 +171,17 @@ async def get_whatsapp_overview(current: Dict[str, Any] = Depends(get_current_us
     }
 
 @router.get("/conversation")
-async def get_whatsapp_conversation(current: Dict[str, Any] = Depends(get_current_user)):
+def get_whatsapp_conversation(current: Dict[str, Any] = Depends(get_current_user)):
     """
     Returns message thread history for the 2-way conversation simulator.
     """
     m_id = current["merchantId"]
     user = current["user"]
 
-    drafts = all(
-        "SELECT * FROM whatsapp_drafts WHERE merchant_id = ? ORDER BY id ASC LIMIT 20",
+    drafts = list(reversed(all(
+        "SELECT * FROM whatsapp_drafts WHERE merchant_id = ? ORDER BY id DESC LIMIT 20",
         m_id
-    )
+    )))
 
     messages = []
     for d in drafts:
@@ -297,7 +301,7 @@ async def simulate_whatsapp_message(
     }
 
 @router.post("/confirm")
-async def confirm_whatsapp_draft(current: Dict[str, Any] = Depends(get_current_user)):
+def confirm_whatsapp_draft(current: Dict[str, Any] = Depends(get_current_user)):
     """
     Confirms active pending draft for current user.
     """
@@ -313,7 +317,7 @@ async def confirm_whatsapp_draft(current: Dict[str, Any] = Depends(get_current_u
     return {"ok": True, "reply": reply}
 
 @router.post("/reject")
-async def reject_whatsapp_draft(current: Dict[str, Any] = Depends(get_current_user)):
+def reject_whatsapp_draft(current: Dict[str, Any] = Depends(get_current_user)):
     """
     Rejects active pending draft for current user.
     """
@@ -327,3 +331,45 @@ async def reject_whatsapp_draft(current: Dict[str, Any] = Depends(get_current_us
 
     update("whatsapp_drafts", pending["id"], {"status": "rejected", "decided_at": now_iso()})
     return {"ok": True, "reply": "❌ এন্ট্রি বাতিল করা হয়েছে। কোনো তথ্য লেজারে লেখা হয়নি।"}
+
+
+class WhatsAppSettingsInput(BaseModel):
+    sends_at: Optional[str] = None
+    language: Optional[str] = None
+    sender_user_id: Optional[int] = None
+    sender_whatsapp: Optional[str] = None
+
+
+@router.put("/settings")
+def update_whatsapp_settings(
+    data: WhatsAppSettingsInput,
+    current: Dict[str, Any] = Depends(get_current_user),
+):
+    """Updates daily digest preferences or a team member's authorized WhatsApp number."""
+    m_id = current["merchantId"]
+    role = current["user"].get("role", "")
+    if role not in ("super_admin", "admin", "agency_owner", "owner", "manager"):
+        raise HTTPException(status_code=403, detail="Only owners and managers can update WhatsApp settings.")
+
+    if data.sends_at is not None or data.language is not None:
+        from app.domain.merchants import get_settings as _get_merchant_settings, update_settings as _update_merchant_settings
+        cur_s = _get_merchant_settings(m_id) or {}
+        wa_cfg = dict(cur_s.get("whatsapp") or {}) if isinstance(cur_s, dict) else {}
+        digest_cfg = dict(wa_cfg.get("daily_digest") or {})
+        if data.sends_at is not None:
+            digest_cfg["sends_at"] = data.sends_at.strip()[:5] or "09:00"
+        if data.language is not None:
+            digest_cfg["language"] = data.language.strip() or "বাংলা"
+        wa_cfg["daily_digest"] = digest_cfg
+        _update_merchant_settings(m_id, {**cur_s, "whatsapp": wa_cfg})
+
+    if data.sender_user_id is not None and data.sender_whatsapp is not None:
+        target = one("SELECT id FROM users WHERE id = ? AND merchant_id = ?", data.sender_user_id, m_id)
+        if not target:
+            raise HTTPException(status_code=404, detail="Team member not found.")
+        digits = "".join(ch for ch in data.sender_whatsapp if ch.isdigit())
+        if len(digits) < 10:
+            raise HTTPException(status_code=400, detail="Enter a valid phone number with country/area digits.")
+        update("users", target["id"], {"whatsapp": digits})
+
+    return {"ok": True}

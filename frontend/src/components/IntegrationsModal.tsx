@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { CourierIcon, MetaIcon, WhatsAppIcon, SupabaseIcon, LockIcon, CloseIcon, StoreIcon, DownloadCloudIcon } from './icons';
 import { User } from '@/types';
 import { api } from '@/lib/api';
+import { useEscapeKey } from '@/lib/useEscapeKey';
 
 interface IntegrationsModalProps {
   isOpen: boolean;
@@ -13,6 +14,7 @@ interface IntegrationsModalProps {
 }
 
 export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: IntegrationsModalProps) {
+  useEscapeKey(isOpen, onClose);
   const [activeTab, setActiveTab] = useState<'store' | 'courier' | 'meta' | 'whatsapp' | 'supabase'>('store');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +53,7 @@ export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: Integrat
     setLoading(true);
     setError(null);
     try {
-      const res = await api.post('/api/integrations/store', {
+      const res = await api.post<{ message?: string }>('/api/integrations/store', {
         platform: storePlatform,
         store_url: storeUrl,
         api_key: storeApiKey,
@@ -71,7 +73,7 @@ export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: Integrat
     setStorePulling(true);
     setError(null);
     try {
-      const res = await api.post('/api/integrations/store/pull-inventory', {
+      const res = await api.post<{ message?: string; pulled_count?: number }>('/api/integrations/store/pull-inventory', {
         platform: storePlatform,
         store_url: storeUrl,
         api_key: storeApiKey,
@@ -146,7 +148,7 @@ export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: Integrat
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-xs p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-sm p-4">
       <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-3xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col">
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-[#E5EAE7] flex items-center justify-between bg-[#FAFCF9]">
@@ -232,7 +234,7 @@ export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: Integrat
                 <label className="block text-xs font-semibold text-[#025033] mb-1.5">
                   Platform (WordPress, Shopify, Laravel, Daraz, Custom)
                 </label>
-                <div className="grid grid-cols-5 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                   {(['wordpress', 'shopify', 'laravel', 'daraz', 'custom'] as const).map((p) => (
                     <button
                       key={p}
@@ -318,7 +320,7 @@ export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: Integrat
                   className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
                     isBlocked
                       ? 'bg-[#E5EAE7] text-[#3A8067] cursor-not-allowed'
-                      : 'bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] shadow-xs'
+                      : 'bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] shadow-sm'
                   }`}
                 >
                   {isBlocked ? <LockIcon className="w-3.5 h-3.5" /> : null}
@@ -331,7 +333,7 @@ export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: Integrat
                   className={`flex-1 py-2.5 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 ${
                     isBlocked
                       ? 'bg-[#FAFCF9] text-[#3A8067] border-[#E5EAE7] cursor-not-allowed'
-                      : 'bg-[#FAFCF9] text-[#025033] border-[#E5EAE7] hover:bg-[#E6F7EF] shadow-2xs'
+                      : 'bg-[#FAFCF9] text-[#025033] border-[#E5EAE7] hover:bg-[#E6F7EF] shadow-sm'
                   }`}
                 >
                   <DownloadCloudIcon className="w-3.5 h-3.5" />
@@ -389,7 +391,7 @@ export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: Integrat
                   className={`w-full py-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
                     isBlocked
                       ? 'bg-[#E5EAE7] text-[#3A8067] cursor-not-allowed'
-                      : 'bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] shadow-xs'
+                      : 'bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] shadow-sm'
                   }`}
                 >
                   {isBlocked ? <LockIcon className="w-3.5 h-3.5" /> : null}
@@ -434,7 +436,7 @@ export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: Integrat
                   className={`w-full py-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
                     isBlocked
                       ? 'bg-[#E5EAE7] text-[#3A8067] cursor-not-allowed'
-                      : 'bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] shadow-xs'
+                      : 'bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] shadow-sm'
                   }`}
                 >
                   {isBlocked ? <LockIcon className="w-3.5 h-3.5" /> : null}
@@ -479,7 +481,7 @@ export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: Integrat
                   className={`w-full py-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
                     isBlocked
                       ? 'bg-[#E5EAE7] text-[#3A8067] cursor-not-allowed'
-                      : 'bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] shadow-xs'
+                      : 'bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] shadow-sm'
                   }`}
                 >
                   {isBlocked ? <LockIcon className="w-3.5 h-3.5" /> : null}
@@ -497,7 +499,7 @@ export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: Integrat
                   <span>Supabase PostgreSQL Integration</span>
                 </div>
                 <p className="text-[#3A8067] leading-relaxed">
-                  nirvul360 automatically replicates every double-entry journal, order status transition, and exception resolution to Supabase PostgreSQL in real-time.
+                  Clearbook automatically replicates every double-entry journal, order status transition, and exception resolution to Supabase PostgreSQL in real-time.
                 </p>
                 <div className="flex items-center gap-2 pt-2 border-t border-[#E5EAE7] font-mono text-[11px] text-[#3A8067]">
                   <span>Schema: supabase/schema.sql</span>
@@ -507,6 +509,11 @@ export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: Integrat
               </div>
             </div>
           )}
+
+          <div className="mt-4 pt-3 border-t border-[#E5EAE7] text-[11px] text-[#3A8067] flex items-center justify-between gap-2">
+            <span>Looking for Stripe, Amazon, eBay, DHL, FedEx, Google Ads, QuickBooks, Xero, or Slack?</span>
+            <span className="font-semibold text-[#025033] shrink-0">Open Integrations Hub</span>
+          </div>
         </div>
       </div>
     </div>

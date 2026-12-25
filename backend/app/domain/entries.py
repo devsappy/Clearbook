@@ -7,13 +7,50 @@ from app.db.session import insert, one, all, tx
 from app.lib.dates import now_iso, today, is_iso_date
 from app.domain.accounts import ACCOUNTS, EXPENSE_HEADS, EXPENSE_HEAD_ALIASES
 from app.domain.ledger import post
-from app.domain.merchants import resolve_cash_account
+from app.domain.merchants import resolve_cash_account, get_settings
 from app.domain.products import get_product, cost_at, stock_qty, set_price
 
-def _check_date(d: Optional[str]) -> str:
+
+def check_fiscal_period(merchant_id: int, entry_date: str, ctx: Optional[Dict[str, Any]] = None) -> None:
+    """Enforces fiscal locked_until dates and closed prior-month rules."""
+    if ctx and ctx.get('owner_approved'):
+        return
+    settings = get_settings(merchant_id)
+    fiscal = settings.get('fiscal') or {}
+    locked_until = str(fiscal.get('locked_until') or '').strip()
+    if locked_until and is_iso_date(locked_until) and entry_date <= locked_until:
+        raise ValueError(
+            f"Fiscal period is locked through {locked_until}; entry date {entry_date} requires owner approval."
+        )
+
+    books_close = str(fiscal.get('books_close') or '').strip()
+    role = str((ctx or {}).get('role') or '').lower()
+    if role and role not in ('agency_owner', 'owner', 'super_admin', 'admin'):
+        t = today()
+        cutoff: Optional[str] = None
+        if books_close == 'Last day of each month':
+            cutoff = f"{t[:7]}-01"
+        elif books_close == '15th of each month':
+            if int(t[8:10]) > 15:
+                cutoff = f"{t[:7]}-15"
+            else:
+                y, m = int(t[:4]), int(t[5:7])
+                pm, py = (m - 1, y) if m > 1 else (12, y - 1)
+                cutoff = f"{py}-{pm:02d}-15"
+        if cutoff and entry_date < cutoff:
+            raise ValueError(f"Books prior to {cutoff} are closed and require owner approval.")
+
+
+def _check_date(
+    d: Optional[str],
+    merchant_id: Optional[int] = None,
+    ctx: Optional[Dict[str, Any]] = None,
+) -> str:
     date = d or today()
     if not is_iso_date(date):
         raise ValueError(f"invalid date {d}")
+    if merchant_id is not None:
+        check_fiscal_period(merchant_id, date, ctx)
     return date
 
 def _positive(amount: int, what: str = 'amount'):
@@ -30,7 +67,7 @@ def record_expense(merchant_id: int, data: Dict[str, Any], ctx: Dict[str, Any]) 
 
     amount = data['amount']
     _positive(amount)
-    d = _check_date(data.get('date'))
+    d = _check_date(data.get('date'), merchant_id, ctx)
     cash = resolve_cash_account(merchant_id, data.get('cashAccountId') or data.get('cash_account_id'))
     memo = f"{ACCOUNTS[head]['label']}: {data['note']}" if data.get('note') else ACCOUNTS[head]['label']
 
@@ -50,7 +87,7 @@ def record_expense(merchant_id: int, data: Dict[str, Any], ctx: Dict[str, Any]) 
 def record_ad_spend(merchant_id: int, data: Dict[str, Any], ctx: Dict[str, Any]) -> int:
     amount = data['amount']
     _positive(amount)
-    d = _check_date(data.get('date'))
+    d = _check_date(data.get('date'), merchant_id, ctx)
     cash = resolve_cash_account(merchant_id, data.get('cashAccountId') or data.get('cash_account_id'))
     currency = (data.get('currency') or 'BDT').upper()
     platform = data.get('platform') or 'Meta'
@@ -121,7 +158,7 @@ def save_rate(merchant_id: int, currency: str, rate_date: str, rate: str, ctx: D
 def record_withdrawal(merchant_id: int, data: Dict[str, Any], ctx: Dict[str, Any]) -> int:
     amount = data['amount']
     _positive(amount)
-    d = _check_date(data.get('date'))
+    d = _check_date(data.get('date'), merchant_id, ctx)
     cash = resolve_cash_account(merchant_id, data.get('cashAccountId') or data.get('cash_account_id'))
     memo = f"Owner withdrawal: {data['note']}" if data.get('note') else "Owner withdrawal"
 
@@ -140,7 +177,7 @@ def record_withdrawal(merchant_id: int, data: Dict[str, Any], ctx: Dict[str, Any
 def record_capital(merchant_id: int, data: Dict[str, Any], ctx: Dict[str, Any]) -> int:
     amount = data['amount']
     _positive(amount)
-    d = _check_date(data.get('date'))
+    d = _check_date(data.get('date'), merchant_id, ctx)
     cash = resolve_cash_account(merchant_id, data.get('cashAccountId') or data.get('cash_account_id'))
     memo = f"Owner put money in: {data['note']}" if data.get('note') else "Owner put money in"
 
@@ -163,7 +200,7 @@ def record_transfer(merchant_id: int, data: Dict[str, Any], ctx: Dict[str, Any])
     if fee < 0:
         raise ValueError("fee cannot be negative")
 
-    d = _check_date(data.get('date'))
+    d = _check_date(data.get('date'), merchant_id, ctx)
     from_acct = resolve_cash_account(merchant_id, data.get('fromAccountId') or data.get('from_account_id'))
     to_acct = resolve_cash_account(merchant_id, data.get('toAccountId') or data.get('to_account_id'))
     if from_acct == to_acct:
@@ -193,7 +230,7 @@ def record_purchase(merchant_id: int, data: Dict[str, Any], ctx: Dict[str, Any])
     if not isinstance(unit_cost, int) or unit_cost < 0:
         raise ValueError("unit cost must be a non-negative amount")
 
-    d = _check_date(data.get('date'))
+    d = _check_date(data.get('date'), merchant_id, ctx)
     product_id = data['productId'] if 'productId' in data else data.get('product_id')
     get_product(merchant_id, product_id)
     supplier_id = data.get('supplierId') or data.get('supplier_id')
@@ -218,6 +255,9 @@ def record_purchase(merchant_id: int, data: Dict[str, Any], ctx: Dict[str, Any])
             'qty': qty,
             'unit_cost': unit_cost,
             'purchase_date': d,
+            'batch_no': data.get('batch_no') or data.get('batchNo'),
+            'total_cost': qty * unit_cost,
+            'paid_amount': int(data.get('paidAmount') or 0),
             'source': ctx.get('source', 'manual'),
             'created_by': ctx.get('actor', 'system'),
             'created_at': now_iso(),
@@ -279,7 +319,7 @@ def record_purchase(merchant_id: int, data: Dict[str, Any], ctx: Dict[str, Any])
 def record_supplier_payment(merchant_id: int, data: Dict[str, Any], ctx: Dict[str, Any]) -> int:
     amount = data['amount']
     _positive(amount)
-    d = _check_date(data.get('date'))
+    d = _check_date(data.get('date'), merchant_id, ctx)
     supplier_id = data.get('supplierId') or data.get('supplier_id')
     s = one("SELECT * FROM suppliers WHERE id = ? AND merchant_id = ?", supplier_id, merchant_id)
     if not s:

@@ -2,16 +2,38 @@
 Real-time Server-Sent Events (SSE) stream for live UI hot-updates.
 """
 import json
+import os
 import asyncio
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from app.api.auth import get_current_user
 from app.lib.events import event_bus
-def get_supabase_status():
-    import os
-    url = os.getenv("SUPABASE_URL")
-    return {"configured": bool(url), "connected": False, "pending_sync_count": 0}
+from app.db.session import is_postgres, one
 from app.lib.dates import now_iso
+
+
+def get_supabase_status():
+    pg_configured = bool(
+        os.getenv("DATABASE_URL")
+        or os.getenv("SUPABASE_DB_URL")
+        or os.getenv("SUPABASE_POSTGRES_URL")
+        or os.getenv("SUPABASE_URL")
+    )
+    connected = False
+    pending = 0
+    try:
+        one("SELECT 1 AS ok")
+        connected = True
+        row = one("SELECT COUNT(*) AS c FROM dead_letter_jobs WHERE status IN ('pending', 'retrying')")
+        pending = int(row["c"]) if row else 0
+    except Exception:
+        connected = False
+    return {
+        "configured": pg_configured,
+        "connected": connected,
+        "engine": "postgres" if is_postgres() else "sqlite",
+        "pending_sync_count": pending,
+    }
 
 router = APIRouter(prefix="/api", tags=["Realtime"])
 
@@ -56,18 +78,18 @@ async def events_stream(request: Request, current: dict = Depends(get_current_us
     )
 
 @router.get("/system/status")
-async def system_status(current: dict = Depends(get_current_user)):
-    import os
-    sup = {"configured": bool(os.getenv("SUPABASE_URL")), "connected": False, "pending_sync_count": 0}
+def system_status(current: dict = Depends(get_current_user)):
+    sup = get_supabase_status()
+    count = event_bus.listener_count()
     return {
         "status": "ok",
-        "db": "connected",
-        "active_listeners": len(event_bus._listeners),
+        "db": "connected" if sup["connected"] else "degraded",
+        "active_listeners": count,
         "supabase": sup,
         "realtime": {
             "active": True,
             "transport": "sse",
-            "connected_clients": len(event_bus._listeners),
+            "connected_clients": count,
         },
         "integrations": {
             "courier_configured": bool(os.getenv("STEADFAST_API_KEY")),

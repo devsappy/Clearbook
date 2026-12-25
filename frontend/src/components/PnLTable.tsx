@@ -1,291 +1,434 @@
 'use client';
 
-import React, { useState } from 'react';
-import { PnLReport } from '@/types';
-import { formatTaka } from '@/lib/api';
-import { ChevronDownIcon, ChevronRightIcon, InfoIcon } from './icons';
+import React, { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+} from 'lucide-react';
+import { PnLReport, PnLSection } from '@/types';
+import { useCurrency } from '@/lib/currencyContext';
 
 interface PnLTableProps {
   pnl: PnLReport;
 }
 
+const SECTION_META: Array<{
+  key: 'gross_sales' | 'cogs' | 'courier' | 'ads' | 'fixed' | 'packaging' | 'other';
+  isExpense: boolean;
+  dotColor: string;
+}> = [
+  { key: 'gross_sales', isExpense: false, dotColor: 'var(--fy-600)' },
+  { key: 'cogs', isExpense: true, dotColor: '#3b5bdb' },
+  { key: 'courier', isExpense: true, dotColor: '#e8a317' },
+  { key: 'ads', isExpense: true, dotColor: '#7a4bc9' },
+  { key: 'fixed', isExpense: true, dotColor: '#b06d0a' },
+  { key: 'packaging', isExpense: true, dotColor: '#0f766e' },
+  { key: 'other', isExpense: true, dotColor: 'var(--fy-rose)' },
+];
+
 export function PnLTable({ pnl }: PnLTableProps) {
+  const { formatMoney, symbol } = useCurrency();
+  const sections = useMemo(() => pnl.sections || {}, [pnl.sections]);
+
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     gross_sales: true,
     cogs: true,
     courier: true,
     ads: true,
-    fixed: true,
-    other: true,
+    fixed: false,
+    packaging: false,
+    other: false,
   });
+  const [hideZeroLines, setHideZeroLines] = useState(false);
 
   const toggle = (key: string) => {
     setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const sections = pnl.sections || {};
+  const allExpanded = useMemo(
+    () =>
+      SECTION_META.filter((m) => sections[m.key] && (sections[m.key]?.lines?.length || 0) > 0).every(
+        (m) => expandedSections[m.key]
+      ),
+    [sections, expandedSections]
+  );
+
+  const toggleAllSections = () => {
+    const next = !allExpanded;
+    setExpandedSections({
+      gross_sales: next,
+      cogs: next,
+      courier: next,
+      ads: next,
+      fixed: next,
+      packaging: next,
+      other: next,
+    });
+  };
+
+  const fmtSigned = (amountMinor: number | undefined | null, isExpense = false): string => {
+    const val = amountMinor ?? 0;
+    if (val === 0) return formatMoney(0);
+    if (isExpense) {
+      return `-${formatMoney(Math.abs(val))}`;
+    }
+    return val < 0 ? `-${formatMoney(Math.abs(val))}` : formatMoney(val);
+  };
+
+  const netSales = pnl.net_sales ?? 0;
+  const grossSales = pnl.gross_sales ?? 0;
+  const cogs = Math.abs(pnl.cogs ?? 0);
+  const grossProfit = pnl.gross_profit ?? 0;
+  const netProfit = pnl.net_profit ?? 0;
+
+  const courierAmt = Math.abs(sections.courier?.amount ?? 0);
+  const adsAmt = Math.abs(sections.ads?.amount ?? 0);
+  const fixedAmt = Math.abs(sections.fixed?.amount ?? 0);
+  const packagingAmt = Math.abs(sections.packaging?.amount ?? 0);
+  const otherAmt = Math.abs(sections.other?.amount ?? 0);
+  const totalOpex = courierAmt + adsAmt + fixedAmt + packagingAmt + otherAmt;
+
+  const grossMarginPct =
+    pnl.gross_margin !== null && pnl.gross_margin !== undefined
+      ? (pnl.gross_margin * 100).toFixed(1)
+      : netSales > 0
+      ? ((grossProfit / netSales) * 100).toFixed(1)
+      : '0.0';
+
+  const netMarginPct =
+    pnl.margin !== null && pnl.margin !== undefined
+      ? (pnl.margin * 100).toFixed(1)
+      : netSales > 0
+      ? ((netProfit / netSales) * 100).toFixed(1)
+      : '0.0';
+
+  const waterfallRows = [
+    { label: 'Gross Sales (Delivered)', amount: grossSales, color: 'var(--fy-600)', isExpense: false },
+    { label: 'Cost of Goods Sold', amount: cogs, color: '#3b5bdb', isExpense: true },
+    { label: 'Courier & Fulfillment', amount: courierAmt + packagingAmt, color: '#e8a317', isExpense: true },
+    { label: 'Marketing & Ad Spend', amount: adsAmt, color: '#7a4bc9', isExpense: true },
+    { label: 'Operating & Fixed Costs', amount: fixedAmt + otherAmt, color: 'var(--fy-rose)', isExpense: true },
+  ];
+
+  const scaleBase = Math.max(grossSales, netSales, cogs, totalOpex, Math.abs(netProfit), 1);
+
+  const renderLedgerSection = (
+    key: string,
+    section: PnLSection | undefined,
+    isExpense: boolean,
+    dotColor: string
+  ) => {
+    if (!section) return null;
+    if (hideZeroLines && (section.amount ?? 0) === 0 && !(section.lines || []).some((l) => (l.amount ?? 0) !== 0)) {
+      return null;
+    }
+
+    const lines = hideZeroLines
+      ? (section.lines || []).filter((l) => (l.amount ?? 0) !== 0)
+      : section.lines || [];
+    const hasLines = lines.length > 0;
+    const isExpanded = Boolean(expandedSections[key]);
+    const isZero = (section.amount ?? 0) === 0;
+
+    return (
+      <div
+        key={key}
+        className="rounded-[16px] bg-card border border-border/70 px-4 py-3 shadow-[0_1px_2px_rgb(19_26_21/0.03)] transition-colors"
+      >
+        <button
+          type="button"
+          onClick={() => hasLines && toggle(key)}
+          className={`flex w-full items-center justify-between gap-3 text-left ${
+            hasLines ? 'cursor-pointer' : 'cursor-default'
+          }`}
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            {hasLines ? (
+              isExpanded ? (
+                <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+              )
+            ) : (
+              <span className="w-4 shrink-0" />
+            )}
+            <span
+              aria-hidden="true"
+              className="h-2.5 w-2.5 rounded-full shrink-0"
+              style={{ background: dotColor }}
+            />
+            <span className="text-[14px] font-semibold text-foreground truncate">{section.label}</span>
+          </span>
+
+          <span
+            className={`font-mono text-[14.5px] font-bold shrink-0 ${
+              isZero
+                ? 'text-muted-foreground'
+                : isExpense
+                ? 'text-foreground'
+                : 'text-[var(--fy-text)]'
+            }`}
+          >
+            {fmtSigned(section.amount, isExpense)}
+          </span>
+        </button>
+
+        {isExpanded && hasLines && (
+          <ul className="mt-2.5 pt-2.5 border-t border-border/60 pl-7 space-y-1.5">
+            {lines.map((line, i) => {
+              const lineZero = (line.amount ?? 0) === 0;
+              return (
+                <li
+                  key={`${key}-${line.account || i}`}
+                  className="flex items-center justify-between gap-3 text-[13px]"
+                >
+                  <span className="text-muted-foreground truncate">{line.label}</span>
+                  <span
+                    className={`font-mono font-medium shrink-0 ${
+                      lineZero ? 'text-muted-foreground/75' : 'text-foreground'
+                    }`}
+                  >
+                    {fmtSigned(line.amount, isExpense)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  };
 
   return (
-    <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col gap-4 sm:gap-5">
-      {/* Table Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-[#E5EAE7] pb-3 sm:pb-3.5">
+    <section
+      aria-label="Profit and Loss Statement"
+      className="rounded-[20px] bg-card border border-border/60 p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col gap-5"
+    >
+      {/* Top Header & Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-border/70">
         <div>
-          <h3 className="text-base font-bold text-[#025033] tracking-tight">
-            Profit &amp; Loss Statement (Bangladeshi E-commerce)
-          </h3>
-          <p className="text-xs sm:text-sm text-[#3A8067] font-medium mt-0.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-[19px] sm:text-[21px] font-semibold tracking-[-0.025em] text-foreground">
+              Profit &amp; Loss Statement
+            </h2>
+            <span className="rounded-full bg-[var(--fy-soft)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--fy-text)]">
+              {pnl.from} to {pnl.to}
+            </span>
+          </div>
+          <p className="text-[13px] text-[var(--fy-faint)] mt-1">
             Revenue recognised on delivery only. All numbers derive strictly from balanced double-entry journals.
           </p>
         </div>
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <span className="text-xs font-semibold text-[#3A8067] bg-[#FAFCF9] px-3 py-1 rounded-full border border-[#E5EAE7]">
-            {pnl.from} to {pnl.to}
-          </span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setHideZeroLines((v) => !v)}
+            className={`fy-focus inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold border transition ${
+              hideZeroLines
+                ? 'bg-[var(--fy-soft)] border-[var(--fy-600)] text-[var(--fy-strong)]'
+                : 'bg-muted/70 border-border text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            {hideZeroLines ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+            <span>{hideZeroLines ? 'Showing active only' : `Hide ${symbol.trim()}0 rows`}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleAllSections}
+            className="fy-focus fy-ghost inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold"
+          >
+            {allExpanded ? (
+              <>
+                <ChevronsDownUp className="w-3.5 h-3.5" />
+                <span>Collapse all</span>
+              </>
+            ) : (
+              <>
+                <ChevronsUpDown className="w-3.5 h-3.5" />
+                <span>Expand all</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* PnL Line Items */}
-      <div className="flex flex-col divide-y divide-[#E5EAE7]">
-        {/* 1. Gross Sales */}
-        {sections.gross_sales && (
-          <div className="py-2.5">
-            <div
-              onClick={() => toggle('gross_sales')}
-              className="flex items-center justify-between cursor-pointer font-bold text-sm text-[#025033] hover:text-[#00432C] py-1"
-            >
-              <div className="flex items-center gap-2">
-                {expandedSections['gross_sales'] ? (
-                  <ChevronDownIcon className="w-4 h-4 text-[#3A8067]" />
-                ) : (
-                  <ChevronRightIcon className="w-4 h-4 text-[#3A8067]" />
-                )}
-                <span>{sections.gross_sales.label}</span>
-              </div>
-              <span className="font-mono text-base text-[#025033]">{formatTaka(sections.gross_sales.amount)}</span>
-            </div>
-            {expandedSections['gross_sales'] && sections.gross_sales.lines?.length > 0 && (
-              <div className="pl-6 pt-1.5 space-y-1.5 text-xs text-[#3A8067]">
-                {sections.gross_sales.lines.map((l, i) => (
-                  <div key={i} className="flex items-center justify-between">
-                    <span>{l.label}</span>
-                    <span className="font-mono text-sm text-[#025033]">{formatTaka(l.amount)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Returns */}
-        {sections.returns && sections.returns.amount !== 0 && (
-          <div className="py-2.5 pl-6 flex items-center justify-between text-xs text-[#3A8067]">
-            <span>{sections.returns.label}</span>
-            <span className="font-mono text-sm text-[#025033]">-{formatTaka(sections.returns.amount)}</span>
-          </div>
-        )}
-
-        {/* Held for review (excluded from profit until resolved) */}
-        {sections.held && sections.held.amount !== 0 && (
-          <div className="py-2.5 pl-6 flex items-center justify-between text-xs text-[#3A8067]">
-            <span>{sections.held.label}</span>
-            <span className="font-mono text-sm text-[#025033]">-{formatTaka(sections.held.amount)}</span>
-          </div>
-        )}
-
-        {/* Net Sales Subtotal */}
-        <div className="py-3 flex items-center justify-between font-bold text-sm bg-[#FAFCF9] px-3.5 rounded-xl border border-[#E5EAE7]">
-          <span className="text-[#025033]">Net Sales</span>
-          <span className="font-mono text-[#025033] text-base">{formatTaka(pnl.net_sales)}</span>
+      {/* 4-Card P&L Highlights Strip */}
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 xl:grid-cols-4 gap-3">
+        <div className="rounded-[16px] bg-muted/65 border border-border/70 p-3.5 sm:p-4">
+          <span className="text-[12px] font-medium text-muted-foreground">Net Sales</span>
+          <p className="mt-1 text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-foreground font-mono">
+            {formatMoney(netSales)}
+          </p>
         </div>
 
-        {/* 2. COGS */}
-        {sections.cogs && (
-          <div className="py-2.5">
-            <div
-              onClick={() => toggle('cogs')}
-              className="flex items-center justify-between cursor-pointer font-bold text-sm text-[#025033] hover:text-[#00432C] py-1"
-            >
-              <div className="flex items-center gap-2">
-                {expandedSections['cogs'] ? (
-                  <ChevronDownIcon className="w-4 h-4 text-[#3A8067]" />
-                ) : (
-                  <ChevronRightIcon className="w-4 h-4 text-[#3A8067]" />
-                )}
-                <span>{sections.cogs.label}</span>
-              </div>
-              <span className="font-mono text-base text-[#025033]">-{formatTaka(sections.cogs.amount)}</span>
-            </div>
-            {expandedSections['cogs'] && sections.cogs.lines?.length > 0 && (
-              <div className="pl-6 pt-1.5 space-y-1.5 text-xs text-[#3A8067]">
-                {sections.cogs.lines.map((l, i) => (
-                  <div key={i} className="flex items-center justify-between">
-                    <span>{l.label}</span>
-                    <span className="font-mono text-sm text-[#025033]">-{formatTaka(l.amount)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Gross Profit Subtotal */}
-        <div className="py-3 flex items-center justify-between font-extrabold text-sm bg-[#FAFCF9] px-3.5 rounded-xl border border-[#E5EAE7]">
-          <span className="text-[#025033]">Gross Profit</span>
-          <span className="font-mono text-[#025033] text-base">{formatTaka(pnl.gross_profit)}</span>
-        </div>
-
-        {/* 3. Courier Costs */}
-        {sections.courier && (
-          <div className="py-2.5">
-            <div
-              onClick={() => toggle('courier')}
-              className="flex items-center justify-between cursor-pointer font-semibold text-sm text-[#025033] hover:text-[#00432C] py-1"
-            >
-              <div className="flex items-center gap-2">
-                {expandedSections['courier'] ? (
-                  <ChevronDownIcon className="w-4 h-4 text-[#3A8067]" />
-                ) : (
-                  <ChevronRightIcon className="w-4 h-4 text-[#3A8067]" />
-                )}
-                <span>{sections.courier.label}</span>
-              </div>
-              <span className="font-mono text-base text-[#025033]">-{formatTaka(sections.courier.amount)}</span>
-            </div>
-            {expandedSections['courier'] && sections.courier.lines?.length > 0 && (
-              <div className="pl-6 pt-1.5 space-y-1.5 text-xs text-[#3A8067]">
-                {sections.courier.lines.map((l, i) => (
-                  <div key={i} className="flex items-center justify-between">
-                    <span>{l.label}</span>
-                    <span className="font-mono text-sm text-[#025033]">-{formatTaka(l.amount)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 4. Ad Spend */}
-        {sections.ads && (
-          <div className="py-2.5">
-            <div
-              onClick={() => toggle('ads')}
-              className="flex items-center justify-between cursor-pointer font-semibold text-sm text-[#025033] hover:text-[#00432C] py-1"
-            >
-              <div className="flex items-center gap-2">
-                {expandedSections['ads'] ? (
-                  <ChevronDownIcon className="w-4 h-4 text-[#3A8067]" />
-                ) : (
-                  <ChevronRightIcon className="w-4 h-4 text-[#3A8067]" />
-                )}
-                <span>{sections.ads.label}</span>
-              </div>
-              <span className="font-mono text-base text-[#025033]">-{formatTaka(sections.ads.amount)}</span>
-            </div>
-            {expandedSections['ads'] && sections.ads.lines?.length > 0 && (
-              <div className="pl-6 pt-1.5 space-y-1.5 text-xs text-[#3A8067]">
-                {sections.ads.lines.map((l, i) => (
-                  <div key={i} className="flex items-center justify-between">
-                    <span>{l.label}</span>
-                    <span className="font-mono text-sm text-[#025033]">-{formatTaka(l.amount)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 5. Fixed Operating Costs */}
-        {sections.fixed && (
-          <div className="py-2.5">
-            <div
-              onClick={() => toggle('fixed')}
-              className="flex items-center justify-between cursor-pointer font-semibold text-sm text-[#025033] hover:text-[#00432C] py-1"
-            >
-              <div className="flex items-center gap-2">
-                {expandedSections['fixed'] ? (
-                  <ChevronDownIcon className="w-4 h-4 text-[#3A8067]" />
-                ) : (
-                  <ChevronRightIcon className="w-4 h-4 text-[#3A8067]" />
-                )}
-                <span>{sections.fixed.label}</span>
-              </div>
-              <span className="font-mono text-base text-[#025033]">-{formatTaka(sections.fixed.amount)}</span>
-            </div>
-            {expandedSections['fixed'] && sections.fixed.lines?.length > 0 && (
-              <div className="pl-6 pt-1.5 space-y-1.5 text-xs text-[#3A8067]">
-                {sections.fixed.lines.map((l, i) => (
-                  <div key={i} className="flex items-center justify-between">
-                    <span>{l.label}</span>
-                    <span className="font-mono text-sm text-[#025033]">-{formatTaka(l.amount)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 6. Packaging & Fulfilment */}
-        {sections.packaging && (
-          <div className="py-2.5 pl-6 flex items-center justify-between text-xs text-[#3A8067]">
-            <span>{sections.packaging.label}</span>
-            <span className="font-mono text-sm text-[#025033]">-{formatTaka(sections.packaging.amount)}</span>
-          </div>
-        )}
-
-        {/* 7. Other / Miscellaneous Expenses */}
-        {sections.other && (
-          <div className="py-2.5">
-            <div
-              onClick={() => toggle('other')}
-              className="flex items-center justify-between cursor-pointer font-semibold text-sm text-[#025033] hover:text-[#00432C] py-1"
-            >
-              <div className="flex items-center gap-2">
-                {expandedSections['other'] ? (
-                  <ChevronDownIcon className="w-4 h-4 text-[#3A8067]" />
-                ) : (
-                  <ChevronRightIcon className="w-4 h-4 text-[#3A8067]" />
-                )}
-                <span>{sections.other.label}</span>
-              </div>
-              <span className="font-mono text-base text-[#025033]">-{formatTaka(sections.other.amount)}</span>
-            </div>
-            {expandedSections['other'] && sections.other.lines?.length > 0 && (
-              <div className="pl-6 pt-1.5 space-y-1.5 text-xs text-[#3A8067]">
-                {sections.other.lines.map((l, i) => (
-                  <div key={i} className="flex items-center justify-between">
-                    <span>{l.label}</span>
-                    <span className="font-mono text-sm text-[#025033]">-{formatTaka(l.amount)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* FINAL NET PROFIT / LOSS */}
-        <div className="pt-3.5 pb-2 flex items-center justify-between font-black text-sm bg-[#025033] text-[#FFFFFF] p-4 rounded-xl mt-2.5 border border-[#00432C] shadow-2xs">
-          <div className="flex items-center gap-2.5">
-            <span className="text-base font-bold">Confirmed Net Profit / (Loss)</span>
-            <span className="text-xs font-medium text-[#CAE4D8]">
-              ({pnl.margin !== null ? `${(pnl.margin * 100).toFixed(1)}% net margin` : '0%'})
+        <div className="rounded-[16px] bg-muted/65 border border-border/70 p-3.5 sm:p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-medium text-muted-foreground">Gross Profit</span>
+            <span className="rounded-full bg-[var(--fy-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--fy-text)]">
+              {grossMarginPct}%
             </span>
           </div>
-          <span className="font-mono text-lg text-[#FFFFFF]">
-            {formatTaka(pnl.net_profit)}
-          </span>
+          <p className="mt-1 text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-foreground font-mono">
+            {fmtSigned(grossProfit)}
+          </p>
         </div>
 
-        {/* Owner Withdrawals Memo (Non-negotiable Rule 9) */}
-        <div className="py-3 px-3.5 flex items-center justify-between text-xs text-[#025033] bg-[#E6F7EF] rounded-xl mt-2.5 border border-[#CAE4D8]">
-          <div className="flex items-center gap-2.5">
-            <InfoIcon className="w-4 h-4 text-[#025033] shrink-0" />
-            <span>
-              <strong>Owner withdrawals:</strong> {formatTaka(pnl.owner_withdrawals)} (Reduces cash asset; strictly excluded from P&amp;L)
+        <div className="rounded-[16px] bg-muted/65 border border-border/70 p-3.5 sm:p-4">
+          <span className="text-[12px] font-medium text-muted-foreground">Courier, Ads &amp; OpEx</span>
+          <p className="mt-1 text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-foreground font-mono">
+            {fmtSigned(totalOpex, true)}
+          </p>
+        </div>
+
+        <div className="fy-hero rounded-[16px] p-3.5 sm:p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-medium text-white/85">Net Confirmed Profit</span>
+            <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10.5px] font-semibold text-white">
+              {netMarginPct}%
             </span>
           </div>
-          <span className="text-xs font-bold text-[#025033] uppercase tracking-wider">Rule 9 Compliant</span>
+          <p className="mt-1 text-[22px] sm:text-[26px] font-bold tracking-[-0.03em] text-white font-mono">
+            {fmtSigned(netProfit)}
+          </p>
         </div>
       </div>
-    </div>
+
+      {/* Two-Column Fernly Bento Body: Visual Waterfall + Detailed Ledger */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Left: Cost Structure & Waterfall + Rule 9 Card */}
+        <div className="xl:col-span-5 flex flex-col gap-4">
+          <div className="rounded-[18px] bg-muted/50 border border-border/70 p-4 sm:p-5 flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[15.5px] font-semibold tracking-[-0.02em] text-foreground">
+                Margin &amp; Cost Waterfall
+              </h3>
+              <span className="text-[11.5px] font-medium text-muted-foreground">Share of revenue</span>
+            </div>
+
+            <div className="flex flex-col gap-3.5">
+              {waterfallRows.map((row) => {
+                const widthPct = row.amount > 0 ? Math.max(4, Math.min(100, Math.round((row.amount / scaleBase) * 100))) : 0;
+                const salesPct = netSales > 0 ? ((row.amount / netSales) * 100).toFixed(1) : '0.0';
+                return (
+                  <div key={row.label} className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                      <span className="inline-flex items-center gap-2 font-medium text-foreground">
+                        <span
+                          aria-hidden="true"
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ background: row.color }}
+                        />
+                        {row.label}
+                      </span>
+                      <span className="font-mono font-semibold text-foreground shrink-0">
+                        {fmtSigned(row.amount, row.isExpense)}{' '}
+                        <span className="text-[11px] font-normal text-muted-foreground">({salesPct}%)</span>
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-card border border-border/60">
+                      {widthPct > 0 ? (
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${widthPct}%` }}
+                          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                          className="h-full rounded-full"
+                          style={{ background: row.color }}
+                        />
+                      ) : (
+                        <div className="fy-hatch h-full w-full opacity-40" />
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Rule 9 Owner Withdrawals Card */}
+          <div className="fy-swirl rounded-[18px] p-5 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/75">
+                <ShieldCheck className="w-4 h-4 text-[#9be2bc]" />
+                Rule 9 Compliant
+              </span>
+              <span className="font-mono text-[16px] font-bold text-white">
+                {formatMoney(pnl.owner_withdrawals)}
+              </span>
+            </div>
+            <p className="text-[14px] font-semibold text-white">Owner Withdrawals Memo</p>
+            <p className="text-[12.5px] text-white/75 leading-relaxed">
+              Withdrawals reduce liquid cash balance and are strictly excluded from net operating profit &amp; loss.
+            </p>
+          </div>
+        </div>
+
+        {/* Right: Structured Double-Entry Statement Sections */}
+        <div className="xl:col-span-7 flex flex-col gap-2.5 rounded-[18px] bg-muted/45 border border-border/70 p-3.5 sm:p-4">
+          {renderLedgerSection('gross_sales', sections.gross_sales, false, 'var(--fy-600)')}
+
+          {sections.returns && sections.returns.amount !== 0 && (
+            <div className="rounded-[14px] bg-card border border-border/70 px-4 py-2.5 flex items-center justify-between text-[13.5px]">
+              <span className="text-muted-foreground font-medium">{sections.returns.label}</span>
+              <span className="font-mono font-semibold text-foreground">{fmtSigned(sections.returns.amount, true)}</span>
+            </div>
+          )}
+
+          {sections.held && sections.held.amount !== 0 && (
+            <div className="rounded-[14px] bg-card border border-border/70 px-4 py-2.5 flex items-center justify-between text-[13.5px]">
+              <span className="text-muted-foreground font-medium">{sections.held.label}</span>
+              <span className="font-mono font-semibold text-foreground">{fmtSigned(sections.held.amount, true)}</span>
+            </div>
+          )}
+
+          {/* Net Sales Subtotal */}
+          <div className="rounded-[14px] bg-[var(--fy-soft)] border border-[color-mix(in_srgb,var(--fy-600)_35%,transparent)] px-4 py-3 flex items-center justify-between">
+            <span className="text-[14px] font-bold text-[var(--fy-strong)]">Net Sales</span>
+            <span className="font-mono text-[15.5px] font-bold text-[var(--fy-strong)]">
+              {formatMoney(netSales)}
+            </span>
+          </div>
+
+          {renderLedgerSection('cogs', sections.cogs, true, '#3b5bdb')}
+
+          {/* Gross Profit Subtotal */}
+          <div className="rounded-[14px] bg-[var(--fy-soft)] border border-[color-mix(in_srgb,var(--fy-600)_35%,transparent)] px-4 py-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="text-[14px] font-bold text-[var(--fy-strong)]">Gross Profit</span>
+              <span className="text-[11.5px] font-semibold text-[var(--fy-text)]">({grossMarginPct}%)</span>
+            </div>
+            <span className="font-mono text-[15.5px] font-bold text-[var(--fy-strong)]">
+              {fmtSigned(grossProfit)}
+            </span>
+          </div>
+
+          {renderLedgerSection('courier', sections.courier, true, '#e8a317')}
+          {renderLedgerSection('ads', sections.ads, true, '#7a4bc9')}
+          {renderLedgerSection('fixed', sections.fixed, true, '#b06d0a')}
+          {renderLedgerSection('packaging', sections.packaging, true, '#0f766e')}
+          {renderLedgerSection('other', sections.other, true, 'var(--fy-rose)')}
+
+          {/* Final Confirmed Net Profit Footer */}
+          <div className="fy-hero rounded-[16px] px-4 py-4 mt-1 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="text-[15.5px] font-bold text-white">Confirmed Net Profit / (Loss)</span>
+              <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11.5px] font-semibold text-white">
+                {netMarginPct}% net margin
+              </span>
+            </div>
+            <span className="font-mono text-[19px] sm:text-[21px] font-bold text-white">
+              {fmtSigned(netProfit)}
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }

@@ -10,9 +10,10 @@ import re
 from typing import Dict, Any, List
 from app.db.session import insert, update, one, all, tx
 from app.lib.dates import now_iso, today
-from app.lib.money import format_taka, format_taka_bn
+from app.lib.money import format_money, format_taka_bn
 from app.domain.accounts import ACCOUNTS
 from app.domain.entries import record_expense, record_withdrawal
+from app.domain.merchants import merchant_currency
 from app.domain.reports import profit_and_loss
 from app.whatsapp.parser import parse_message, parse_message_llm, is_yes, is_no
 from app.lib.events import event_bus
@@ -35,6 +36,8 @@ async def handle_incoming(from_phone: str, text: str) -> List[str]:
         return [f"দুঃখিত, এই নম্বরটি ({from_phone}) কোনো মার্চেন্ট অ্যাকাউন্টের সাথে যুক্ত নেই। Settings থেকে WhatsApp নম্বরটি যোগ করুন।"]
 
     merchant_id = user['merchant_id']
+    m_currency = merchant_currency(merchant_id)
+    fmt_amt = lambda v: format_taka_bn(v) if m_currency == 'BDT' else format_money(v, m_currency)
 
     # 1. Check for pending draft
     pending = one(
@@ -52,9 +55,9 @@ async def handle_incoming(from_phone: str, text: str) -> List[str]:
     # 2. Check for queries
     if any(q in text.lower() for q in ['হিসাব', 'আজকের প্রফিট', 'summary', 'আজকের লাভ', 'আজকের হিসাব']):
         pnl = profit_and_loss(merchant_id, today(), today())
-        sales = format_taka_bn(pnl['gross_sales'])
-        cogs = format_taka_bn(pnl['cogs'])
-        net = format_taka_bn(pnl['net_profit'])
+        sales = fmt_amt(pnl['gross_sales'])
+        cogs = fmt_amt(pnl['cogs'])
+        net = fmt_amt(pnl['net_profit'])
         sign = "লাভ" if pnl['net_profit'] >= 0 else "লোকসান"
         return [f"📊 আজকের সংক্ষিপ্ত হিসাব:\n• ডেলিভারি সেলস: {sales}\n• পণ্যের ক্রয়মূল্য (COGS): {cogs}\n• আজকের নিট {sign}: {net}"]
 
@@ -71,7 +74,7 @@ async def handle_incoming(from_phone: str, text: str) -> List[str]:
             parser_type = 'llm_openai'
 
     if not parsed['amount']:
-        return ["টাকার পরিমাণ বুঝতে পারিনি। অনুগ্রহ করে টাকার অঙ্ক স্পষ্টভাবে লিখুন (যেমন: 'packaging 500 tk' বা 'ভাড়া ১৫০০০ টাকা')।"]
+        return ["টাকার পরিমাণ বুঝতে পারিনি। অনুগ্রহ করে অঙ্ক স্পষ্টভাবে লিখুন (যেমন: 'packaging 500', 'packaging $25', বা 'ভাড়া ১৫০০০ টাকা')।"]
 
     draft_payload = {
         'intent': parsed['intent'],
@@ -93,7 +96,7 @@ async def handle_incoming(from_phone: str, text: str) -> List[str]:
         'created_at': now_iso(),
     })
 
-    taka_str = format_taka_bn(parsed['amount'])
+    taka_str = fmt_amt(parsed['amount'])
     head_name = HEAD_BN.get(parsed['head'], parsed['head'])
 
     return [

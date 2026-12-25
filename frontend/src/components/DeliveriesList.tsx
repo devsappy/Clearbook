@@ -23,10 +23,10 @@ export function DeliveriesList({
     : (Array.isArray((deliveries as any)?.rows) ? (deliveries as any).rows : []);
 
   const statusStyles: Record<string, string> = {
-    placed: 'bg-[#FAFCF9] text-[#025033] border-[#E5EAE7]',
-    in_transit: 'bg-[#E6F7EF] text-[#025033] border-[#CAE4D8]',
-    delivered: 'bg-[#CAE4D8] text-[#025033] border-[#3A8067]',
-    returned: 'bg-[#FAFCF9] text-[#3A8067] border-[#E5EAE7]',
+    placed: 'bg-slate-100 text-slate-700 border-slate-200',
+    in_transit: 'bg-sky-50 text-sky-800 border-sky-200',
+    delivered: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    returned: 'bg-rose-50 text-rose-800 border-rose-200',
   };
 
   const formatOrderDate = (dateStr?: string) => {
@@ -37,48 +37,48 @@ export function DeliveriesList({
   };
 
   return (
-    <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-4 sm:p-5 lg:p-6 shadow-xs flex flex-col justify-between gap-4 sm:gap-5 h-full">
+    <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col justify-between gap-4 sm:gap-5 h-full">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-[#E5EAE7] pb-3 sm:pb-3.5">
-        <h3 className="text-base font-bold text-[#025033] tracking-tight">Today&apos;s deliveries</h3>
+      <div className="flex items-center justify-between border-b border-slate-200 pb-3.5">
+        <h3 className="text-base font-bold text-slate-900 tracking-tight">Today&apos;s deliveries</h3>
         <button
           onClick={onViewAllOrders}
-          className="text-xs sm:text-sm font-semibold text-[#3A8067] hover:text-[#025033] transition"
+          className="text-xs sm:text-sm font-semibold text-emerald-700 hover:text-emerald-900 transition"
         >
           All orders &gt;
         </button>
       </div>
 
       {/* Deliveries Rows */}
-      <div className="flex flex-col gap-3 overflow-y-auto max-h-[300px]">
+      <div className="flex flex-col gap-2.5 overflow-y-auto max-h-[320px]">
         {deliveryList.length === 0 ? (
-          <div className="py-8 text-center text-sm text-[#3A8067]">No deliveries recorded today</div>
+          <div className="py-8 text-center text-sm text-slate-600 font-medium">No deliveries recorded today</div>
         ) : (
           deliveryList.slice(0, 5).map((d: Order) => (
             <div
               key={d.id}
-              className="flex items-center justify-between p-3 rounded-xl hover:bg-[#E6F7EF]/40 transition border border-transparent hover:border-[#E5EAE7]"
+              className="flex items-center justify-between gap-3 p-3 rounded-xl hover:bg-slate-50 transition border border-transparent hover:border-slate-200"
             >
-              <div className="flex items-center gap-3.5">
-                <span className="text-xs font-semibold text-[#3A8067] w-14 shrink-0">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <span className="text-xs font-semibold text-slate-500 w-14 shrink-0">
                   {formatOrderDate(d.order_date || d.delivered_date)}
                 </span>
-                <div className="flex flex-col">
-                  <span className="text-sm font-semibold text-[#025033] leading-tight">
+                <div className="flex flex-col min-w-0">
+                  <span className="text-sm font-semibold text-slate-900 leading-tight truncate">
                     {d.customer_name || 'Customer'}
                   </span>
-                  <span className="text-xs text-[#3A8067] capitalize mt-0.5">
-                    {d.courier || 'courier'} • {formatTaka(d.total)}
+                  <span className="text-xs font-medium text-slate-600 capitalize mt-0.5">
+                    {d.courier || 'courier'} · {formatTaka(d.total)}
                   </span>
                 </div>
               </div>
 
               <span
-                className={`text-xs font-bold px-2.5 py-0.5 rounded-full border capitalize ${
-                  statusStyles[d.status] || 'bg-[#FAFCF9] text-[#025033] border-[#E5EAE7]'
+                className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border shrink-0 ${
+                  statusStyles[d.status] || 'bg-slate-100 text-slate-700 border-slate-200'
                 }`}
               >
-                {d.status}
+                {d.status === 'in_transit' ? 'In transit' : d.status.charAt(0).toUpperCase() + d.status.slice(1).replace(/_/g, ' ')}
               </span>
             </div>
           ))
@@ -86,24 +86,24 @@ export function DeliveriesList({
       </div>
 
       {/* Quick Action Buttons */}
-      <div className="flex items-center gap-2.5 pt-3.5 border-t border-[#E5EAE7]">
+      <div className="flex items-center gap-2.5 pt-3.5 border-t border-slate-200">
         <button
           onClick={onOpenOrderModal}
-          className="flex-1 flex items-center justify-center gap-2 bg-[#FAFCF9] hover:bg-[#E6F7EF] border border-[#E5EAE7] text-[#025033] text-sm font-semibold py-2.5 rounded-xl transition shadow-2xs"
+          className="flex-1 flex items-center justify-center gap-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-sm font-semibold py-2.5 px-3 rounded-xl transition whitespace-nowrap"
         >
-          <PlusIcon className="w-4 h-4 text-[#025033]" />
+          <PlusIcon className="w-4 h-4 text-slate-700" />
           <span>Order</span>
         </button>
         <button
           onClick={onOpenExpenseModal}
-          className="flex-1 flex items-center justify-center gap-2 bg-[#FAFCF9] hover:bg-[#E6F7EF] border border-[#E5EAE7] text-[#025033] text-sm font-semibold py-2.5 rounded-xl transition shadow-2xs"
+          className="flex-1 flex items-center justify-center gap-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-sm font-semibold py-2.5 px-3 rounded-xl transition whitespace-nowrap"
         >
-          <PlusIcon className="w-4 h-4 text-[#025033]" />
+          <PlusIcon className="w-4 h-4 text-slate-700" />
           <span>Expense</span>
         </button>
         <button
           onClick={onViewAllOrders}
-          className="flex-1 flex items-center justify-center gap-1.5 bg-[#FAFCF9] hover:bg-[#E6F7EF] border border-[#E5EAE7] text-[#025033] text-sm font-semibold py-2.5 rounded-xl transition shadow-2xs"
+          className="flex-1 flex items-center justify-center gap-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-sm font-semibold py-2.5 px-3 rounded-xl transition whitespace-nowrap"
         >
           <span>Sheet</span>
         </button>

@@ -1,15 +1,22 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { apiSuppliers, formatTaka } from '@/lib/api';
+import { apiSuppliers, newIdempotencyKey } from '@/lib/api';
+import { useCurrency } from '@/lib/currencyContext';
 import { SupplierItem, SupplierStatementData, MemoDraftData } from '@/types';
+import { CheckIcon, CameraIcon, FileTextIcon, CloseIcon } from './icons';
 
 interface SuppliersViewProps {
   products?: any[];
+  userRole?: string;
   onOpenNewPurchase?: () => void;
+  showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: SuppliersViewProps) {
+export function SuppliersView({ products: propsProducts, userRole, onOpenNewPurchase, showToast }: SuppliersViewProps) {
+  const { symbol, formatMoney } = useCurrency();
+  const sym = symbol.trim();
+  const hideSupplierPrices = userRole === 'manager';
   const [suppliers, setSuppliers] = useState<SupplierItem[]>([]);
   const [selectedSupplierId, setSelectedSupplierId] = useState<number | null>(null);
   const [statement, setStatement] = useState<SupplierStatementData | null>(null);
@@ -31,6 +38,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
   const [purchaseSuccess, setPurchaseSuccess] = useState('');
   const purchaseFormRef = useRef<HTMLDivElement>(null);
   const memoFileInputRef = useRef<HTMLInputElement>(null);
+  const purchaseIdemKeyRef = useRef<string>('');
 
   // Record Payment Modal State
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -38,6 +46,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [paymentNote, setPaymentNote] = useState('');
   const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
+  const paymentIdemKeyRef = useRef<string>('');
 
   // Add Supplier Modal State (PDF Requirement 7)
   const [addSupplierModalOpen, setAddSupplierModalOpen] = useState(false);
@@ -58,16 +67,17 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
         phone: newSupPhone.trim() || undefined,
         address: newSupAddress.trim() || undefined,
         terms_days: parseInt(newSupTerms, 10) || 30,
-        categories_summary: newSupCategory.trim() || undefined,
-      });
+        categories: newSupCategory.trim() || undefined,
+      } as any);
       setAddSupplierModalOpen(false);
       setNewSupName('');
       setNewSupPhone('');
       setNewSupAddress('');
       setNewSupCategory('');
+      if (showToast) showToast('Supplier added.', 'success');
       await loadSuppliers();
     } catch (err: any) {
-      alert(err.message || 'Failed to add supplier');
+      if (showToast) showToast(err.message || 'Failed to add supplier', 'error');
     } finally {
       setIsSavingSupplier(false);
     }
@@ -79,29 +89,31 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
   useEffect(() => {
     if (propsProducts && propsProducts.length > 0) {
       setProductList(propsProducts);
-      if (productId === '') {
-        setProductId(propsProducts[0].id);
+      setProductId((prev) => {
+        if (prev !== '') return prev;
         setProductSku(propsProducts[0].sku || '');
         const cost = propsProducts[0].purchase_price ? propsProducts[0].purchase_price / 100 : (propsProducts[0].cost_price ? propsProducts[0].cost_price / 100 : 0);
         setProductPreviousCost(cost);
-      }
+        return propsProducts[0].id;
+      });
     } else {
       import('@/lib/api').then(({ api }) => {
         api.get<any>('/api/products').then((res) => {
           const list = Array.isArray(res) ? res : (res?.rows || res?.products || []);
           if (Array.isArray(list) && list.length > 0) {
             setProductList(list);
-            if (productId === '') {
-              setProductId(list[0].id);
+            setProductId((prev) => {
+              if (prev !== '') return prev;
               setProductSku(list[0].sku || '');
               const cost = list[0].purchase_price ? list[0].purchase_price / 100 : (list[0].cost_price ? list[0].cost_price / 100 : 0);
               setProductPreviousCost(cost);
-            }
+              return list[0].id;
+            });
           }
         }).catch(() => {});
       });
     }
-  }, [propsProducts, productId]);
+  }, [propsProducts]);
 
   const handleMemoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -128,28 +140,31 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
       const res = await apiSuppliers.list();
       const list = res.suppliers || [];
       setSuppliers(list);
-      if (list.length > 0 && selectedSupplierId === null) {
-        setSelectedSupplierId(list[0].id);
-        setPurchaseSupplierId(list[0].id);
+      if (list.length > 0) {
+        setSelectedSupplierId((prev) => prev ?? list[0].id);
+        setPurchaseSupplierId((prev) => (prev === '' ? list[0].id : prev));
       }
-    } catch (err) {
-      console.error('Failed to load suppliers', err);
+    } catch (err: any) {
+      if (showToast) showToast(err?.message || 'Failed to load suppliers', 'error');
     } finally {
       setLoading(false);
     }
-  }, [selectedSupplierId]);
+  }, [showToast]);
 
   const loadStatement = React.useCallback(async (supplierId: number) => {
     try {
       setStatementLoading(true);
       const res = await apiSuppliers.getStatement(supplierId);
       setStatement(res);
-    } catch (err) {
-      console.error('Failed to load supplier statement', err);
+    } catch (err: any) {
+      setStatement(null);
+      if (err?.status !== 403 && showToast) {
+        showToast(err?.message || 'Failed to load supplier statement', 'error');
+      }
     } finally {
       setStatementLoading(false);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     loadSuppliers();
@@ -157,23 +172,48 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
 
   useEffect(() => {
     if (selectedSupplierId) {
-      loadStatement(selectedSupplierId);
+      if (!hideSupplierPrices) {
+        loadStatement(selectedSupplierId);
+      }
       setPurchaseSupplierId(selectedSupplierId);
     }
-  }, [selectedSupplierId, loadStatement]);
+  }, [selectedSupplierId, loadStatement, hideSupplierPrices]);
 
   const totalPayablePoisha = suppliers.reduce((sum, s) => sum + (s.payable_balance_poisha || 0), 0);
   const totalAdvancesPoisha = suppliers.reduce((sum, s) => sum + (s.advance_balance_poisha || 0), 0);
 
   const selectedSupplier = suppliers.find((s) => s.id === selectedSupplierId) || suppliers[0];
 
+  const handleSaveDraft = () => {
+    const supName = suppliers.find((s) => s.id === purchaseSupplierId)?.name || 'Selected Supplier';
+    const activeProd = productList.find((p) => p.id === productId);
+    const prodName = activeProd ? `${activeProd.name} (${activeProd.sku || `PROD-${activeProd.id}`})` : 'Catalog Item';
+    const uCost = Number(unitCost) || productPreviousCost || 0;
+    const q = Number(qty) || 1;
+    setMemoDraft({
+      id: Date.now(),
+      fileName: `${batchCode || 'draft'}.draft`,
+      supplier_name: supName,
+      date: purchaseDate,
+      item_name: prodName,
+      unit_cost_taka: uCost,
+      total_cost_taka: uCost * q,
+    });
+    if (showToast) showToast('Purchase draft staged on the right — click Save purchase to post to ledger.', 'info');
+  };
+
   const handleSavePurchase = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!purchaseSupplierId || !productId || !qty || !unitCost) return;
+    if (!purchaseSupplierId || !productId || !qty || unitCost === '') {
+      if (showToast) showToast('Select supplier, product, quantity, and unit cost.', 'error');
+      return;
+    }
 
     setIsSavingPurchase(true);
     setPurchaseSuccess('');
     try {
+      const idemKey = purchaseIdemKeyRef.current || newIdempotencyKey('pur');
+      purchaseIdemKeyRef.current = idemKey;
       await apiSuppliers.createPurchase({
         supplierId: Number(purchaseSupplierId),
         productId: Number(productId),
@@ -181,13 +221,17 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
         unitCost: Number(unitCost),
         date: purchaseDate,
         paidAmount: Number(paidAmount || 0),
-      });
+        batchNo: batchCode.trim() || undefined,
+      }, { idempotencyKey: idemKey });
+      purchaseIdemKeyRef.current = '';
       setPurchaseSuccess('Purchase saved & stock updated.');
+      setMemoDraft(null);
+      if (showToast) showToast('Purchase saved & stock updated.', 'success');
       setTimeout(() => setPurchaseSuccess(''), 3000);
       await loadSuppliers();
-      if (selectedSupplierId) await loadStatement(selectedSupplierId);
+      if (selectedSupplierId && !hideSupplierPrices) await loadStatement(selectedSupplierId);
     } catch (err: any) {
-      alert(err.message || 'Failed to save purchase');
+      if (showToast) showToast(err.message || 'Failed to save purchase', 'error');
     } finally {
       setIsSavingPurchase(false);
     }
@@ -195,23 +239,30 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
 
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSupplierId || !paymentAmount) return;
+    if (!selectedSupplierId || !paymentAmount) {
+      if (showToast) showToast('Select a supplier and enter payment amount.', 'error');
+      return;
+    }
 
     setIsSubmittingPayment(true);
     try {
+      const idemKey = paymentIdemKeyRef.current || newIdempotencyKey('sup-pay');
+      paymentIdemKeyRef.current = idemKey;
       await apiSuppliers.paySupplier({
         supplierId: selectedSupplierId,
         amount: parseFloat(paymentAmount),
         date: paymentDate,
         note: paymentNote,
-      });
+      }, { idempotencyKey: idemKey });
+      paymentIdemKeyRef.current = '';
       setPaymentModalOpen(false);
       setPaymentAmount('');
       setPaymentNote('');
+      if (showToast) showToast('Supplier payment recorded.', 'success');
       await loadSuppliers();
-      await loadStatement(selectedSupplierId);
+      if (!hideSupplierPrices) await loadStatement(selectedSupplierId);
     } catch (err: any) {
-      alert(err.message || 'Failed to record payment');
+      if (showToast) showToast(err.message || 'Failed to record payment', 'error');
     } finally {
       setIsSubmittingPayment(false);
     }
@@ -220,32 +271,32 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
   const calculatedBatchTotal = (Number(qty) || 0) * (Number(unitCost) || 0);
 
   return (
-    <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-12">
+    <div className="flex flex-col gap-6 w-full pb-12">
       {/* View Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 gap-4 border-b border-slate-200/80">
+      <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between pb-4 gap-4 border-b border-slate-200/80">
         <div className="flex flex-col">
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">Suppliers &amp; purchases</h1>
-          <p className="text-sm text-slate-600 mt-1">
-            {formatTaka(totalPayablePoisha)} payable across {suppliers.length} suppliers · ledger last synced today, 02:15
+          <p className="text-sm text-slate-600 mt-1 tabular-nums">
+            {hideSupplierPrices ? 'Payable totals restricted' : `${formatMoney(totalPayablePoisha)} payable`} across {suppliers.length} suppliers · ledger live
           </p>
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
           <button
             onClick={() => setAddSupplierModalOpen(true)}
-            className="border border-[#025033] bg-[#E6F7EF] hover:bg-[#CAE4D8] text-[#025033] px-4 py-2 rounded-xl text-sm font-bold shadow-2xs transition"
+            className="border border-[#025033] bg-[#E6F7EF] hover:bg-[#CAE4D8] text-[#025033] px-4 py-2 rounded-xl text-sm font-bold shadow-sm transition"
           >
             + Add supplier
           </button>
           <button
             onClick={() => setPaymentModalOpen(true)}
-            className="border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-xl text-sm font-semibold shadow-2xs transition"
+            className="border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-xl text-sm font-semibold shadow-sm transition"
           >
             Record payment
           </button>
           <button
             onClick={() => (onOpenNewPurchase ? onOpenNewPurchase() : purchaseFormRef.current?.scrollIntoView({ behavior: 'smooth' }))}
-            className="bg-[#062E1F] hover:bg-[#0B3B28] text-white px-4.5 py-2 rounded-xl text-sm font-semibold shadow-xs transition"
+            className="bg-[#062E1F] hover:bg-[#0B3B28] text-white px-4.5 py-2 rounded-xl text-sm font-semibold shadow-sm transition"
           >
             New purchase
           </button>
@@ -255,8 +306,8 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
       {/* 3-Pane Layout matching Improvements/2.jpeg */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Pane 1: Suppliers Master List (~25% width / col-span-3) */}
-        <div className="lg:col-span-3 flex flex-col gap-3">
-          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xs overflow-hidden flex flex-col">
+        <div className="no-print lg:col-span-3 flex flex-col gap-3">
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden flex flex-col">
             <div className="p-4 border-b border-slate-100 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold text-slate-800 uppercase tracking-wider">Suppliers</span>
@@ -293,12 +344,14 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                       <span className={`text-sm font-bold truncate ${isSelected ? 'text-[#025033]' : 'text-slate-900'}`}>
                         {s.name}
                       </span>
-                      <span className="text-sm font-bold text-slate-900 shrink-0 ml-2">
-                        {formatTaka(s.payable_balance_poisha)}
+                      <span className="text-sm font-bold text-slate-900 font-mono tabular-nums shrink-0 ml-2">
+                        {s.payable_balance_poisha === null || s.payable_balance_poisha === undefined
+                          ? <span className="text-xs font-sans text-slate-400">Restricted</span>
+                          : formatMoney(s.payable_balance_poisha)}
                       </span>
                     </div>
-                    <span className="text-xs text-slate-500 leading-normal">
-                      Payable · {s.advance_balance_poisha > 0 ? `advance paid ${formatTaka(s.advance_balance_poisha)}` : 'no advance'} · {s.categories_summary || 'General fabrics'}
+                    <span className="text-xs text-slate-500 leading-normal tabular-nums">
+                      {s.advance_balance_poisha > 0 ? `Advance paid ${formatMoney(s.advance_balance_poisha)} · ` : ''}{s.categories_summary || 'General supplier'}
                     </span>
                   </button>
                 );
@@ -309,11 +362,11 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
             <div className="p-4 bg-[#062E1F] text-white flex flex-col gap-1.5 text-xs font-semibold border-t border-[#0A3725]">
               <div className="flex items-center justify-between">
                 <span className="text-[#8CAFA0]">TOTAL PAYABLE</span>
-                <span className="font-bold text-sm">{formatTaka(totalPayablePoisha)}</span>
+                <span className="font-bold text-sm font-mono tabular-nums">{hideSupplierPrices ? 'Restricted' : formatMoney(totalPayablePoisha)}</span>
               </div>
               <div className="flex items-center justify-between text-xs text-[#8CAFA0]">
                 <span>Advances paid out</span>
-                <span className="font-medium">{formatTaka(totalAdvancesPoisha)}</span>
+                <span className="font-medium font-mono tabular-nums">{formatMoney(totalAdvancesPoisha)}</span>
               </div>
             </div>
           </div>
@@ -321,7 +374,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
 
         {/* Pane 2: Selected Supplier Statement & Running Ledger (~42% width / col-span-5) */}
         <div className="lg:col-span-5 flex flex-col gap-6">
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col gap-5">
+          <div className="print-area bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-5">
             {/* Vendor Header */}
             <div className="flex items-start justify-between pb-3 border-b border-slate-100">
               <div className="flex flex-col">
@@ -331,12 +384,15 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[#E6F7EF] text-[#025033] border border-[#CAE4D8]">
-                  Payable {formatTaka(selectedSupplier?.payable_balance_poisha)}
+                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[#E6F7EF] text-[#025033] border border-[#CAE4D8] tabular-nums">
+                  {selectedSupplier?.payable_balance_poisha === null || selectedSupplier?.payable_balance_poisha === undefined
+                    ? 'Payable Restricted'
+                    : `Payable ${formatMoney(selectedSupplier?.payable_balance_poisha)}`}
                 </span>
                 <button
+                  type="button"
                   onClick={() => window.print()}
-                  className="text-xs font-semibold px-2.5 py-1 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-700"
+                  className="no-print text-xs font-semibold px-2.5 py-1 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-700"
                 >
                   Statement
                 </button>
@@ -357,22 +413,22 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-xs font-bold text-slate-600">
-                      <th className="py-2.5 px-2">BATCH</th>
-                      <th className="py-2.5 px-2">DATE</th>
-                      <th className="py-2.5 px-2">ITEMS</th>
-                      <th className="py-2.5 px-2 text-right">VALUE</th>
-                      <th className="py-2.5 px-2 text-right">STATUS</th>
+                      <th className="py-2.5 px-3">BATCH</th>
+                      <th className="py-2.5 px-3">DATE</th>
+                      <th className="py-2.5 px-3">ITEMS</th>
+                      <th className="py-2.5 px-3 text-right">VALUE</th>
+                      <th className="py-2.5 px-3 text-right">STATUS</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-normal">
                     {statement?.batches && statement.batches.length > 0 ? (
-                      statement.batches.map((b) => (
-                        <tr key={b.id} className="hover:bg-slate-50">
-                          <td className="py-2.5 px-2 font-semibold text-slate-800">{b.batch_no}</td>
-                          <td className="py-2.5 px-2 text-slate-600 whitespace-nowrap">{b.purchase_date}</td>
-                          <td className="py-2.5 px-2 text-slate-700 truncate max-w-[130px]">{b.items_summary}</td>
-                          <td className="py-2.5 px-2 text-right font-bold text-slate-900">{formatTaka(b.total_cost_poisha)}</td>
-                          <td className="py-2.5 px-2 text-right">
+                      statement.batches.map((b: any, idx: number) => (
+                        <tr key={b.batch_no || idx} className="hover:bg-slate-50">
+                          <td className="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">{b.batch_no}</td>
+                          <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">{b.date || b.purchase_date}</td>
+                          <td className="py-2.5 px-3 text-slate-700 truncate max-w-[130px]">{b.items_summary}</td>
+                          <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums text-slate-900 whitespace-nowrap">{formatMoney(b.total_value_poisha ?? b.total_cost_poisha)}</td>
+                          <td className="py-2.5 px-3 text-right">
                             {renderBatchStatusBadge(b.status)}
                           </td>
                         </tr>
@@ -380,7 +436,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                     ) : (
                       <tr>
                         <td colSpan={5} className="py-4 text-center text-slate-500 text-sm">
-                          No purchase batches recorded.
+                          {hideSupplierPrices ? 'Purchase batch pricing is restricted for Manager role.' : 'No purchase batches recorded.'}
                         </td>
                       </tr>
                     )}
@@ -398,27 +454,27 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-xs font-bold text-slate-600">
-                      <th className="py-2.5 px-2">DATE</th>
-                      <th className="py-2.5 px-2">ENTRY</th>
-                      <th className="py-2.5 px-2">METHOD</th>
-                      <th className="py-2.5 px-2 text-right">AMOUNT</th>
-                      <th className="py-2.5 px-2 text-right">BALANCE</th>
+                      <th className="py-2.5 px-3">DATE</th>
+                      <th className="py-2.5 px-3">ENTRY</th>
+                      <th className="py-2.5 px-3">METHOD</th>
+                      <th className="py-2.5 px-3 text-right">AMOUNT</th>
+                      <th className="py-2.5 px-3 text-right">BALANCE</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-normal">
-                    {statement?.ledger && statement.ledger.length > 0 ? (
-                      statement.ledger.map((l) => {
+                    {(statement?.running_ledger || statement?.ledger || []).length > 0 ? (
+                      (statement?.running_ledger || statement?.ledger || []).map((l: any) => {
                         const isPayment = l.amount_poisha < 0 || l.kind === 'payment';
                         return (
                           <tr key={l.id} className="hover:bg-slate-50">
-                            <td className="py-2.5 px-2 text-slate-600 whitespace-nowrap">{l.date}</td>
-                            <td className="py-2.5 px-2 text-slate-800 font-medium">{l.entry}</td>
-                            <td className="py-2.5 px-2 text-slate-600 capitalize">{l.method || 'bKash'}</td>
-                            <td className={`py-2.5 px-2 text-right font-bold ${isPayment ? 'text-emerald-700' : 'text-slate-900'}`}>
-                              {isPayment ? `-${formatTaka(Math.abs(l.amount_poisha))}` : formatTaka(l.amount_poisha)}
+                            <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">{l.date}</td>
+                            <td className="py-2.5 px-3 text-slate-800 font-medium">{l.entry}</td>
+                            <td className="py-2.5 px-3 text-slate-600 capitalize">{l.method || 'Cash'}</td>
+                            <td className={`py-2.5 px-3 text-right font-bold font-mono tabular-nums whitespace-nowrap ${isPayment ? 'text-emerald-700' : 'text-slate-900'}`}>
+                              {isPayment ? `-${formatMoney(Math.abs(l.amount_poisha))}` : formatMoney(l.amount_poisha)}
                             </td>
-                            <td className="py-2.5 px-2 text-right font-bold text-slate-900">
-                              {formatTaka(l.balance_poisha)}
+                            <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums text-slate-900 whitespace-nowrap">
+                              {formatMoney(l.running_balance_poisha ?? l.balance_poisha)}
                             </td>
                           </tr>
                         );
@@ -426,7 +482,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                     ) : (
                       <tr>
                         <td colSpan={5} className="py-4 text-center text-slate-500 text-sm">
-                          No ledger timeline records found.
+                          {hideSupplierPrices ? 'Supplier running ledger is restricted for Manager role.' : 'No ledger timeline records found.'}
                         </td>
                       </tr>
                     )}
@@ -440,29 +496,30 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
               <span>
                 {statement?.advance_note || (
                   ((statement?.supplier?.advance_balance_poisha ?? selectedSupplier?.advance_balance_poisha ?? 0) > 0)
-                    ? `An advance of ${formatTaka(statement?.supplier?.advance_balance_poisha ?? selectedSupplier?.advance_balance_poisha)} is recorded with this supplier.`
+                    ? `An advance of ${formatMoney(statement?.supplier?.advance_balance_poisha ?? selectedSupplier?.advance_balance_poisha)} is recorded with this supplier.`
                     : 'No unbilled advance payments pending for this vendor.'
                 )}
               </span>
               <span className="font-bold text-slate-900 shrink-0 ml-3 text-sm">
-                {formatTaka(selectedSupplier?.payable_balance_poisha)}
+                {formatMoney(selectedSupplier?.payable_balance_poisha)}
               </span>
             </div>
           </div>
         </div>
 
         {/* Pane 3: New Purchase Form & Memo OCR Draft (~33% width / col-span-4) */}
-        <div ref={purchaseFormRef} className="lg:col-span-4 flex flex-col gap-6">
+        <div ref={purchaseFormRef} className="no-print lg:col-span-4 flex flex-col gap-6">
           {/* Card: New purchase */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col gap-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <span className="text-base font-bold text-slate-900">New purchase</span>
               <span className="text-xs font-semibold text-slate-500">Posts to stock on save</span>
             </div>
 
             {purchaseSuccess && (
-              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold">
-                ✓ {purchaseSuccess}
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold flex items-center gap-2">
+                <CheckIcon className="w-4 h-4 shrink-0" />
+                <span>{purchaseSuccess}</span>
               </div>
             )}
 
@@ -482,7 +539,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-bold text-slate-700">Purchase date</label>
                   <input
@@ -535,7 +592,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-bold text-slate-700">Quantity</label>
                   <input
@@ -548,7 +605,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-bold text-slate-700">Unit cost (৳)</label>
+                  <label className="text-xs font-bold text-slate-700">Unit cost ({sym})</label>
                   <input
                     type="number"
                     min="0"
@@ -563,11 +620,11 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
               {/* Dynamic Batch Total */}
               <div className="flex items-center justify-between text-sm py-2 px-3.5 bg-slate-50 border border-slate-200 rounded-xl">
                 <span className="text-slate-600 font-medium">Batch total:</span>
-                <span className="font-bold text-slate-900 text-base">৳{calculatedBatchTotal.toLocaleString()}</span>
+                <span className="font-bold text-slate-900 text-base">{sym}{calculatedBatchTotal.toLocaleString()}</span>
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-bold text-slate-700">Paid upfront now (৳, optional)</label>
+                <label className="text-xs font-bold text-slate-700">Paid upfront now ({sym}, optional)</label>
                 <input
                   type="number"
                   min="0"
@@ -580,7 +637,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
 
               {/* FIFO Versioned Cost Price Note */}
               <div className="p-3 rounded-xl bg-[#FAFCF9] border border-slate-200 text-xs text-slate-700 leading-relaxed">
-                Saving opens a new dated cost price of <strong>৳{unitCost || 0}</strong> for <strong>{productSku}</strong> from {purchaseDate}. Orders delivered before then keep <strong>৳{productPreviousCost}</strong>.
+                Saving opens a new dated cost price of <strong>{sym}{unitCost || 0}</strong> for <strong>{productSku}</strong> from {purchaseDate}. Orders delivered before then keep <strong>{sym}{productPreviousCost}</strong>.
               </div>
 
               {/* Memo Photo OCR Upload Input */}
@@ -596,13 +653,14 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                 onClick={() => memoFileInputRef.current?.click()}
                 className="w-full text-center border border-dashed border-slate-300 hover:border-[#062E1F] bg-slate-50 hover:bg-white text-slate-700 hover:text-slate-900 py-2.5 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-2"
               >
-                <span>📷</span>
+                <CameraIcon className="w-4 h-4 shrink-0" />
                 <span>Upload memo photo for OCR draft</span>
               </button>
 
               <div className="flex items-center gap-2.5 pt-1">
                 <button
                   type="button"
+                  onClick={handleSaveDraft}
                   className="w-1/2 border border-slate-200 hover:bg-slate-50 text-slate-700 py-2.5 rounded-xl text-sm font-semibold transition"
                 >
                   Save draft
@@ -610,7 +668,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                 <button
                   type="submit"
                   disabled={isSavingPurchase}
-                  className="w-1/2 bg-[#062E1F] hover:bg-[#0B3B28] text-white py-2.5 rounded-xl text-sm font-semibold shadow-xs transition disabled:opacity-50"
+                  className="w-1/2 bg-[#062E1F] hover:bg-[#0B3B28] text-white py-2.5 rounded-xl text-sm font-semibold shadow-sm transition disabled:opacity-50"
                 >
                   {isSavingPurchase ? 'Saving...' : 'Save purchase'}
                 </button>
@@ -620,7 +678,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
 
           {/* Card: Memo photo — draft */}
           {memoDraft && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col gap-3">
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <span className="text-base font-bold text-slate-900">Memo photo — draft</span>
                 <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
@@ -630,8 +688,8 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
 
               {/* Thumbnail representation */}
               <div className="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                <div className="w-10 h-10 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center text-sm font-bold shrink-0">
-                  📄
+                <div className="w-10 h-10 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                  <FileTextIcon className="w-5 h-5" />
                 </div>
                 <div className="flex flex-col min-w-0">
                   <span className="text-sm font-semibold text-slate-800 truncate">{memoDraft.fileName}</span>
@@ -656,11 +714,11 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-100">
                   <span className="text-slate-600">Unit cost:</span>
-                  <span className="font-semibold text-slate-800">৳{memoDraft.unit_cost_taka}</span>
+                  <span className="font-semibold text-slate-800">{sym}{memoDraft.unit_cost_taka}</span>
                 </div>
                 <div className="flex justify-between py-1">
                   <span className="text-slate-600">Total:</span>
-                  <span className="font-bold text-slate-900">৳{memoDraft.total_cost_taka?.toLocaleString()}</span>
+                  <span className="font-bold text-slate-900">{sym}{memoDraft.total_cost_taka?.toLocaleString()}</span>
                 </div>
               </div>
 
@@ -683,11 +741,11 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
 
       {/* Record Payment Modal */}
       {paymentModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl flex flex-col gap-4 border border-slate-200">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900">Record supplier payment</h3>
-              <button onClick={() => setPaymentModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-sm">✕</button>
+              <button onClick={() => setPaymentModalOpen(false)} aria-label="Close modal" className="text-slate-400 hover:text-slate-600 p-1"><CloseIcon className="w-4 h-4" /></button>
             </div>
 
             <form onSubmit={handleRecordPayment} className="flex flex-col gap-3.5">
@@ -697,7 +755,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
               </div>
 
               <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-slate-700">Amount (৳)</label>
+                <label className="text-xs font-semibold text-slate-700">Amount ({sym})</label>
                 <input
                   type="number"
                   required
@@ -753,7 +811,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
       )}
       {/* Add Supplier Modal (PDF Requirement 7) */}
       {addSupplierModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl p-6 border border-[#CAE4D8] max-w-md w-full shadow-2xl flex flex-col gap-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5EAE7]">
               <div>
@@ -843,7 +901,7 @@ export function SuppliersView({ products: propsProducts, onOpenNewPurchase }: Su
                 <button
                   type="submit"
                   disabled={isSavingSupplier}
-                  className="px-5 py-2 bg-[#025033] hover:bg-[#05572F] text-white rounded-xl text-xs font-bold transition shadow-xs"
+                  className="px-5 py-2 bg-[#025033] hover:bg-[#05572F] text-white rounded-xl text-xs font-bold transition shadow-sm"
                 >
                   {isSavingSupplier ? 'Saving...' : 'Add Supplier'}
                 </button>

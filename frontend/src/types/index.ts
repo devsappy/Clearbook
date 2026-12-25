@@ -1,4 +1,4 @@
-export type UserRole = 'super_admin' | 'admin' | 'agency_owner' | 'accountant';
+export type UserRole = 'super_admin' | 'admin' | 'agency_owner' | 'owner' | 'manager' | 'accountant';
 
 export interface User {
   id: number;
@@ -37,9 +37,18 @@ export interface OrderItem {
   product_id: number;
   product_name?: string;
   sku?: string;
+  product_source?: string | null;
   qty: number;
   unit_price: number;
   unit_cost?: number;
+}
+
+export interface ProductOrderRef {
+  id: number;
+  label: string;
+  courier?: string | null;
+  source?: string | null;
+  order_date?: string | null;
 }
 
 export interface Order {
@@ -52,6 +61,7 @@ export interface Order {
   shipping_address?: string;
   courier?: string;
   consignment_id?: string;
+  source?: string;
   status: 'placed' | 'in_transit' | 'delivered' | 'returned' | 'cancelled';
   subtotal: number;
   shipping_charge: number;
@@ -75,6 +85,9 @@ export interface Product {
   active: boolean;
   external_id?: string;
   source?: string;
+  order_refs?: ProductOrderRef[];
+  order_count?: number;
+  origin_couriers?: string[];
   margin?: number | null;
   created_at?: string;
   image_url?: string | null;
@@ -126,6 +139,7 @@ export interface ActionAlerts {
   short_settlements: number;
   missing_costs: number;
   courier_settlements_pending: number;
+  courier_balances?: Array<{ courier: string; amount: number }>;
 }
 
 export interface PlatformUser {
@@ -200,7 +214,49 @@ export interface ProductPerformanceSummaryItem {
   image_url?: string;
 }
 
+export interface AnalyticsBentoData {
+  currency?: string;
+  currency_symbol?: string;
+  revenue: {
+    label: string;
+    value: number;
+    delta: string;
+    avg_order?: number;
+    caption?: string;
+    series: Array<{ label: string; value: number }>;
+  };
+  sessions: {
+    label: string;
+    value: number;
+    delta: string;
+    note?: string;
+    desktop: number[][];
+    mobile: number[][];
+    labels?: { desktop: string; mobile: string; prior: string; current: string };
+  };
+  categories: {
+    title: string;
+    groups: Array<{ id: string; name: string; color: string; ink?: 'dark' | 'light' }>;
+    periods: Array<{ label: string; total: number; delta: string; compare: string }>;
+    items: Array<{ name: string; group: string; values: number[] }>;
+    table?: { columns: string[]; rows: Array<{ label: string; values: string[] }> } | null;
+  };
+  seasonality: {
+    title: string;
+    axis?: string[];
+    years: Array<{
+      label: string;
+      values: number[];
+      stats: Array<{ label: string; value: number; delta: string; note: string }>;
+      rows: Array<{ label: string; value: string }>;
+    }>;
+  };
+}
+
 export interface DashboardData {
+  currency?: string;
+  currency_symbol?: string;
+  analytics_bento?: AnalyticsBentoData;
   range: { from: string; to: string; label: string };
   pnl?: PnLReport | null;
   today_pnl?: PnLReport | null;
@@ -374,15 +430,19 @@ export interface SupplierItem {
 }
 
 export interface PurchaseBatchItem {
-  id: number;
+  id?: number;
   batch_no: string;
-  purchase_date: string;
+  date?: string;
+  purchase_date?: string;
   items_summary: string;
-  total_cost_poisha: number;
-  total_cost_taka: number;
-  paid_amount_poisha: number;
-  paid_amount_taka: number;
-  status: 'unpaid' | 'part_paid' | 'paid';
+  total_value_poisha?: number;
+  total_cost_poisha?: number;
+  total_value_taka?: number;
+  total_cost_taka?: number;
+  paid_poisha?: number;
+  paid_amount_poisha?: number;
+  paid_amount_taka?: number;
+  status: string;
 }
 
 export interface SupplierLedgerRow {
@@ -393,14 +453,17 @@ export interface SupplierLedgerRow {
   method?: string;
   amount_poisha: number;
   amount_taka: number;
-  balance_poisha: number;
-  balance_taka: number;
+  running_balance_poisha?: number;
+  balance_poisha?: number;
+  running_balance_taka?: number;
+  balance_taka?: number;
 }
 
 export interface SupplierStatementData {
   supplier: SupplierItem;
   batches: PurchaseBatchItem[];
-  ledger: SupplierLedgerRow[];
+  running_ledger?: SupplierLedgerRow[];
+  ledger?: SupplierLedgerRow[];
   advance_note?: string;
 }
 
@@ -482,11 +545,54 @@ export interface WhatsAppDraftPayload {
 }
 
 // --- Screen 4: Integrations Types ---
-export interface IntegrationSourceCard {
-  key: 'pathao' | 'steadfast' | 'redx' | 'facebook_shop' | 'meta_ads' | 'bkash_nagad';
+export interface UniversalFieldSpec {
+  key: string;
+  label: string;
+  type: 'text' | 'url' | 'password' | 'select';
+  required: boolean;
+  secret: boolean;
+  placeholder: string;
+  helper?: string;
+  default?: string;
+  options?: string[];
+}
+
+export interface UniversalConnectorSpec {
+  key: string;
   name: string;
-  category: 'courier' | 'store_orders' | 'advertising' | 'payments';
+  category: 'courier' | 'store_orders' | 'advertising' | 'payments' | 'accounting';
+  category_label: string;
   badge: string;
+  accent: string;
+  region: string;
+  tagline: string;
+  brings_in: string;
+  writes?: string;
+  supports_webhooks: boolean;
+  fields: UniversalFieldSpec[];
+  state?: {
+    connected?: boolean;
+    last_synced_at?: string | null;
+    last_tested_at?: string | null;
+    last_sync_summary?: string | null;
+    webhook_path?: string | null;
+    values?: Record<string, string>;
+    has_secrets?: Record<string, boolean>;
+  };
+}
+
+export interface IntegrationSourceCard {
+  key: 'pathao' | 'steadfast' | 'redx' | 'facebook_shop' | 'shopify' | 'custom_website' | 'woocommerce' | 'meta_ads' | 'daraz' | 'bkash_nagad' | string;
+  name: string;
+  category: 'courier' | 'store_orders' | 'advertising' | 'payments' | 'accounting';
+  category_label?: string;
+  badge: string;
+  accent?: string;
+  region?: string;
+  tagline?: string;
+  is_universal?: boolean;
+  supports_webhooks?: boolean;
+  webhook_path?: string | null;
   status: 'connected' | 'sheet_upload' | 'failed' | 'not_connected';
   status_label: string;
   last_sync: string | null;
@@ -500,6 +606,10 @@ export interface IntegrationSourceCard {
   rate_date?: string;
   orders_pulled_month?: number;
   page_name?: string;
+  myshopify_domain?: string | null;
+  store_url?: string | null;
+  auth_method?: string | null;
+  data_quality?: string | null;
   error_reason?: string;
   fix_hint?: string;
   actions: Array<{ label: string; action: string; primary?: boolean; variant?: 'default' | 'danger' }>;
@@ -528,6 +638,7 @@ export interface IntegrationsHubData {
 // --- Screen 5: Settings Types ---
 export interface BusinessProfileData {
   business_name: string;
+  currency?: string;
   legal_entity: string;
   trade_license: string;
   bin: string;
@@ -547,6 +658,7 @@ export interface FiscalTimezoneData {
   year_start: string;
   timezone: string;
   books_close: string;
+  locked_until?: string;
 }
 
 export interface SubscriptionBillingData {
@@ -571,6 +683,9 @@ export interface CashAccountItem {
 }
 
 export interface MerchantSettingsResponse {
+  currency?: string;
+  currency_symbol?: string;
+  supported_currencies?: Array<{ code: string; symbol: string; name: string; decimals: number; grouping: string }>;
   business_profile: BusinessProfileData;
   vat_tax: VatTaxData;
   fiscal: FiscalTimezoneData;
@@ -776,6 +891,7 @@ export interface OrderLineItemDetail {
   product_id: number;
   product_name: string;
   sku?: string;
+  product_source?: string | null;
   qty: number;
   unit_price: number;
   line_total: number;

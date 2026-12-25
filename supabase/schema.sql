@@ -22,8 +22,8 @@ CREATE TABLE IF NOT EXISTS merchants (
   id           BIGSERIAL PRIMARY KEY,
   name         TEXT NOT NULL,
   api_key      TEXT NOT NULL UNIQUE,
-  settings     JSONB NOT NULL DEFAULT '{"currency": "BDT", "timezone": "Asia/Dhaka", "stuck_parcel_threshold_days": 5, "unsettled_cod_window_days": 10, "duplicate_window_hours": 72, "daily_summary": {"enabled": true, "time": "21:00"}}'::jsonb,
-  status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'trial')),
+  settings     JSONB NOT NULL DEFAULT '{"currency": "USD", "timezone": "UTC", "stuck_parcel_threshold_days": 5, "unsettled_cod_window_days": 10, "duplicate_window_hours": 72, "daily_summary": {"enabled": true, "time": "21:00"}}'::jsonb,
+  status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'trial', 'closed')),
   paused_reason TEXT,
   plan         TEXT NOT NULL DEFAULT 'starter',
   plan_price   BIGINT NOT NULL DEFAULT 100000,
@@ -59,6 +59,31 @@ CREATE TABLE IF NOT EXISTS sessions (
   last_active_at     TIMESTAMPTZ,
   created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   expires_at         TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash   TEXT PRIMARY KEY,
+  user_id      BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at   TIMESTAMPTZ NOT NULL,
+  used_at      TIMESTAMPTZ,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id);
+
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+  delivery_key TEXT PRIMARY KEY,
+  provider     TEXT NOT NULL,
+  merchant_id  BIGINT,
+  received_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  idem_key     TEXT PRIMARY KEY,
+  merchant_id  BIGINT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+  endpoint     TEXT NOT NULL,
+  response_json TEXT NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS cash_accounts (
@@ -189,6 +214,7 @@ CREATE TABLE IF NOT EXISTS orders (
   UNIQUE (merchant_id, external_id)
 );
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(merchant_id, status);
+CREATE INDEX IF NOT EXISTS idx_orders_merchant_date ON orders(merchant_id, order_date);
 CREATE INDEX IF NOT EXISTS idx_orders_consignment ON orders(merchant_id, courier, consignment_id);
 CREATE INDEX IF NOT EXISTS idx_orders_phone ON orders(merchant_id, customer_phone);
 

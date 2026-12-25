@@ -4,7 +4,8 @@ Domain logic for Operating Expenses, Categories, Recurring Overheads, and Owner 
 from typing import Dict, Any, List, Optional
 from app.db.session import all, one, insert, update
 from app.lib.dates import now_iso, today, is_iso_date
-from app.lib.money import to_poisha
+from app.lib.money import to_poisha, format_money
+from app.domain.merchants import merchant_currency
 
 def _format_short_dt(val):
     if not val:
@@ -223,7 +224,8 @@ def get_expenses_summary(merchant_id: int, from_date: str, to_date: str, period:
                COALESCE(ca.name, 'Cash') AS cash_account_name
         FROM journal_lines l
         JOIN journals j ON j.id = l.journal_id
-        LEFT JOIN cash_accounts ca ON ca.id = CAST(l.party AS INTEGER)
+        LEFT JOIN journal_lines l_cash ON l_cash.journal_id = j.id AND l_cash.account = 'cash'
+        LEFT JOIN cash_accounts ca ON CAST(ca.id AS TEXT) = l_cash.party
         WHERE l.merchant_id = ? AND l.account = 'owner_drawings'
           AND l.entry_date >= ? AND l.entry_date <= ?
         ORDER BY j.entry_date DESC, j.id DESC
@@ -354,7 +356,7 @@ def get_expenses_summary(merchant_id: int, from_date: str, to_date: str, period:
             'cash_before_poisha': cur_cash + withdrawal_total,
             'cash_after_poisha': cur_cash,
             'educational_note': (
-                f"This reduced cash from ৳{cur_cash + withdrawal_total:,.0f} to ৳{cur_cash:,.0f}. It does not touch net profit, because money you take out of the business is not a cost of running it."
+                f"This reduced cash from {format_money(cur_cash + withdrawal_total, merchant_currency(merchant_id), show_decimals=False)} to {format_money(cur_cash, merchant_currency(merchant_id), show_decimals=False)}. It does not touch net profit, because money you take out of the business is not a cost of running it."
                 if withdrawal_total > 0 else
                 "This reduces business cash. It does not touch net profit, because money you take out of the business is not a cost of running it."
             )
@@ -416,6 +418,7 @@ def get_recurring_expenses(merchant_id: int) -> Dict[str, Any]:
     return {
         'items': items,
         'monthly_total': tot_monthly,
+        'monthly_total_poisha': tot_monthly,
         'monthly_total_taka': tot_monthly / 100.0,
         'active_count': len([i for i in items if i['active']]),
     }

@@ -10,10 +10,14 @@ import os
 import json
 import sqlite3
 import threading
+import time
 from pathlib import Path
 from contextlib import contextmanager
 from typing import Dict, Any, List, Optional
 from dotenv import load_dotenv
+from app.lib.logger import get_logger
+
+logger = get_logger("db")
 
 # Auto-load .env from project root if present
 _here = Path(__file__).resolve().parent
@@ -29,8 +33,11 @@ for _env_file in _candidates:
 
 _is_postgres: bool = False
 _db_conn = None
-_tx_depth = 0
+_pg_pool = None
+_sqlite_tx_depth = 0
 _local = threading.local()
+_db_lock = threading.RLock()
+_pg_dsn: Optional[str] = None
 
 def is_postgres() -> bool:
     global _is_postgres
@@ -61,16 +68,17 @@ def open_db(target: Optional[str] = None):
     """
     Opens database connection.
     If target or DATABASE_URL / SUPABASE_DB_URL starts with postgresql:// or postgres://,
-    connects directly to Supabase PostgreSQL. Otherwise defaults to SQLite.
+    connects directly to Supabase PostgreSQL using a ThreadedConnectionPool.
+    Otherwise defaults to SQLite.
     """
-    global _db_conn, _is_postgres, _tx_depth
-    
+    global _db_conn, _pg_pool, _is_postgres, _sqlite_tx_depth, _pg_dsn
+
     conn_str = (
-        target or 
-        os.getenv("DATABASE_URL") or 
-        os.getenv("SUPABASE_DB_URL") or 
-        os.getenv("SUPABASE_POSTGRES_URL") or 
-        os.getenv("DB_FILE") or 
+        target or
+        os.getenv("DATABASE_URL") or
+        os.getenv("SUPABASE_DB_URL") or
+        os.getenv("SUPABASE_POSTGRES_URL") or
+        os.getenv("DB_FILE") or
         ":memory:"
     )
 
@@ -78,47 +86,127 @@ def open_db(target: Optional[str] = None):
         # Fix legacy postgres:// URL scheme for psycopg2
         if conn_str.startswith("postgres://"):
             conn_str = "postgresql://" + conn_str[11:]
-        
+
         try:
             import psycopg2
             from psycopg2.extras import RealDictCursor
-            
-            _db_conn = psycopg2.connect(conn_str, cursor_factory=RealDictCursor)
-            _db_conn.autocommit = True
-            _is_postgres = True
-            print(f"Connected to Supabase PostgreSQL successfully.")
+            from psycopg2.pool import ThreadedConnectionPool
 
-            # Check if schema exists in Supabase
-            with _db_conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'merchants';")
-                has_schema = cur.fetchone()
-                if not has_schema:
-                    print("Initializing Supabase schema from supabase/schema.sql...")
-                    schema_sql = _get_schema_sql(is_pg=True)
-                    if schema_sql:
-                        cur.execute(schema_sql)
-                        print("Supabase schema initialized cleanly.")
-                else:
+            with _db_lock:
+                if _pg_pool is not None:
                     try:
-                        cur.execute("ALTER TABLE products ADD COLUMN IF NOT EXISTS image_url TEXT;")
+                        _pg_pool.closeall()
                     except Exception:
                         pass
-                        print("Supabase schema initialized cleanly.")
-            
-            _tx_depth = 0
-            return _db_conn
+                _pg_dsn = conn_str
+                max_conns = max(4, int(os.getenv("DB_POOL_MAX", "12")))
+                _pg_pool = ThreadedConnectionPool(
+                    minconn=1,
+                    maxconn=max_conns,
+                    dsn=conn_str,
+                    cursor_factory=RealDictCursor,
+                    keepalives=1,
+                    keepalives_idle=20,
+                    keepalives_interval=5,
+                    keepalives_count=3,
+                    connect_timeout=10,
+                    options="-c statement_timeout=25000",
+                )
+                _is_postgres = True
+                _local.tx_depth = 0
+                _local.pg_tx_conn = None
+
+            logger.info("Connected to Supabase PostgreSQL pool successfully (maxconn=%s).", max_conns)
+
+            # Check if schema exists in Supabase & apply additive DDL migrations
+            boot_conn = _pg_pool.getconn()
+            try:
+                boot_conn.autocommit = True
+                with boot_conn.cursor() as cur:
+                    cur.execute("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'merchants';")
+                    has_schema = cur.fetchone()
+                    if not has_schema:
+                        logger.info("Initializing Supabase schema from supabase/schema.sql...")
+                        schema_sql = _get_schema_sql(is_pg=True)
+                        if schema_sql:
+                            cur.execute(schema_sql)
+                            logger.info("Supabase schema initialized cleanly.")
+                    else:
+                        for ddl in (
+                            "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ;",
+                            "ALTER TABLE users ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';",
+                            "ALTER TABLE users ADD COLUMN IF NOT EXISTS invited_at TIMESTAMPTZ;",
+                            "ALTER TABLE users ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'current_store';",
+                            "ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;",
+                            "ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('super_admin','admin','agency_owner','owner','manager','accountant'));",
+                            "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS address TEXT;",
+                            "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS terms_days INTEGER NOT NULL DEFAULT 30;",
+                            "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS credit_terms_days INTEGER DEFAULT 30;",
+                            "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS categories TEXT;",
+                            "ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS advance_balance BIGINT NOT NULL DEFAULT 0;",
+                            "ALTER TABLE purchases ADD COLUMN IF NOT EXISTS batch_no TEXT;",
+                            "ALTER TABLE purchases ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'unpaid';",
+                            "ALTER TABLE purchases ADD COLUMN IF NOT EXISTS total_cost BIGINT NOT NULL DEFAULT 0;",
+                            "ALTER TABLE purchases ADD COLUMN IF NOT EXISTS paid_amount BIGINT NOT NULL DEFAULT 0;",
+                            "ALTER TABLE purchases ADD COLUMN IF NOT EXISTS memo_photo_url TEXT;",
+                            "ALTER TABLE purchases ADD COLUMN IF NOT EXISTS ocr_draft_id BIGINT;",
+                            "ALTER TABLE purchases ADD COLUMN IF NOT EXISTS notes TEXT;",
+                            "ALTER TABLE journals ADD COLUMN IF NOT EXISTS date TEXT;",
+                            "ALTER TABLE journals ADD COLUMN IF NOT EXISTS description TEXT;",
+                            "ALTER TABLE journals ADD COLUMN IF NOT EXISTS amount BIGINT;",
+                            "ALTER TABLE products ADD COLUMN IF NOT EXISTS image_url TEXT;",
+                            "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device_info TEXT DEFAULT 'Browser';",
+                            "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ip_address TEXT DEFAULT '127.0.0.1';",
+                            "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS location TEXT DEFAULT 'Dhaka';",
+                            "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ;",
+                            "ALTER TABLE merchants DROP CONSTRAINT IF EXISTS merchants_status_check;",
+                            "ALTER TABLE merchants ADD CONSTRAINT merchants_status_check CHECK (status IN ('active', 'paused', 'trial', 'closed'));",
+                            "CREATE INDEX IF NOT EXISTS idx_orders_merchant_date ON orders(merchant_id, order_date);",
+                            "CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);",
+                            """CREATE TABLE IF NOT EXISTS password_resets (
+                                token_hash TEXT PRIMARY KEY,
+                                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                                expires_at TIMESTAMPTZ NOT NULL,
+                                used_at TIMESTAMPTZ,
+                                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                            );""",
+                            "CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id);",
+                            """CREATE TABLE IF NOT EXISTS webhook_deliveries (
+                                delivery_key TEXT PRIMARY KEY,
+                                provider TEXT NOT NULL,
+                                merchant_id BIGINT,
+                                received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                            );""",
+                            """CREATE TABLE IF NOT EXISTS idempotency_keys (
+                                idem_key TEXT PRIMARY KEY,
+                                merchant_id BIGINT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+                                endpoint TEXT NOT NULL,
+                                response_json TEXT NOT NULL,
+                                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                            );""",
+                        ):
+                            try:
+                                cur.execute(ddl)
+                            except Exception as ddl_err:
+                                logger.warning("Migration statement skipped: %s", ddl_err)
+            finally:
+                _pg_pool.putconn(boot_conn)
+
+            return _pg_pool
         except Exception as e:
             if os.getenv("REQUIRE_SUPABASE", "false").lower() in ("true", "1", "yes"):
                 raise RuntimeError(f"CRITICAL: Failed to connect to Supabase PostgreSQL ({e}). SQLite is strictly disabled.")
-            print(f"Warning: Failed to connect to Supabase PostgreSQL ({e}). Falling back to local SQLite.")
+            logger.warning("Failed to connect to Supabase PostgreSQL (%s). Falling back to local SQLite.", e)
             _is_postgres = False
-            conn_str = os.getenv("DB_FILE") or str(here.parent.parent / "data" / "gross.db")
+            _pg_pool = None
+            conn_str = os.getenv("DB_FILE") or str(_here.parent.parent / "data" / "gross.db")
 
     if target != ":memory:" and os.getenv("REQUIRE_SUPABASE", "false").lower() in ("true", "1", "yes"):
         raise RuntimeError("CRITICAL: Only Supabase PostgreSQL is permitted. DATABASE_URL must be configured.")
 
     # Default: Local SQLite database
     _is_postgres = False
+    _pg_pool = None
     if conn_str != ":memory:":
         os.makedirs(os.path.dirname(os.path.abspath(conn_str)), exist_ok=True)
 
@@ -135,45 +223,120 @@ def open_db(target: Optional[str] = None):
         if schema_sql:
             _db_conn.executescript(schema_sql)
     else:
-        try:
-            _db_conn.execute("ALTER TABLE sessions ADD COLUMN active_merchant_id INTEGER REFERENCES merchants(id);")
-            _db_conn.commit()
-        except Exception:
-            pass
-        try:
-            _db_conn.execute("ALTER TABLE products ADD COLUMN image_url TEXT;")
-            _db_conn.commit()
-        except Exception:
-            pass
+        for ddl in (
+            "ALTER TABLE sessions ADD COLUMN active_merchant_id INTEGER REFERENCES merchants(id);",
+            "ALTER TABLE sessions ADD COLUMN device_info TEXT DEFAULT 'Browser';",
+            "ALTER TABLE sessions ADD COLUMN ip_address TEXT DEFAULT '127.0.0.1';",
+            "ALTER TABLE sessions ADD COLUMN location TEXT DEFAULT 'Dhaka';",
+            "ALTER TABLE sessions ADD COLUMN last_active_at TEXT;",
+            "ALTER TABLE products ADD COLUMN image_url TEXT;",
+            "CREATE INDEX IF NOT EXISTS orders_merchant_date ON orders(merchant_id, order_date);",
+            "CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);",
+            """CREATE TABLE IF NOT EXISTS password_resets (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                expires_at TEXT NOT NULL,
+                used_at TEXT,
+                created_at TEXT NOT NULL
+            );""",
+            "CREATE INDEX IF NOT EXISTS password_resets_user ON password_resets(user_id);",
+            """CREATE TABLE IF NOT EXISTS webhook_deliveries (
+                delivery_key TEXT PRIMARY KEY,
+                provider TEXT NOT NULL,
+                merchant_id INTEGER,
+                received_at TEXT NOT NULL
+            );""",
+            """CREATE TABLE IF NOT EXISTS idempotency_keys (
+                idem_key TEXT PRIMARY KEY,
+                merchant_id INTEGER NOT NULL REFERENCES merchants(id),
+                endpoint TEXT NOT NULL,
+                response_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );""",
+        ):
+            try:
+                _db_conn.execute(ddl)
+                _db_conn.commit()
+            except Exception:
+                pass
 
-    _tx_depth = 0
+    _sqlite_tx_depth = 0
     _local.conn = _db_conn
     return _db_conn
 
-def get_db():
-    global _db_conn
-    conn = getattr(_local, "conn", None)
-    if conn is None:
-        conn = _db_conn
-        if conn is None:
-            conn = open_db()
-        _local.conn = conn
-    # reconnect if closed
+
+@contextmanager
+def _borrow_pg_conn():
+    """Yields a PostgreSQL connection: reuses thread-local tx conn inside tx(), or borrows cleanly from pool."""
+    global _pg_pool
+    if _pg_pool is None:
+        open_db()
+    tx_conn = getattr(_local, "pg_tx_conn", None)
+    if tx_conn is not None and getattr(_local, "tx_depth", 0) > 0:
+        yield tx_conn, True
+        return
+
+    conn = _pg_pool.getconn()
+    broken = False
     try:
-        if _is_postgres:
-            if getattr(conn, 'closed', 0) != 0:
+        if getattr(conn, "closed", 0) != 0:
+            _pg_pool.putconn(conn, close=True)
+            conn = _pg_pool.getconn()
+        conn.autocommit = True
+        yield conn, False
+    except Exception as exc:
+        if type(exc).__name__ in ("OperationalError", "InterfaceError") or getattr(conn, "closed", 0) != 0:
+            broken = True
+        raise
+    finally:
+        try:
+            _pg_pool.putconn(conn, close=broken)
+        except Exception:
+            pass
+
+
+def get_db():
+    with _db_lock:
+        global _db_conn
+        conn = getattr(_local, "conn", None)
+        if conn is None:
+            conn = _db_conn
+            if conn is None:
                 conn = open_db()
-                _local.conn = conn
-        else:
+            _local.conn = conn
+        try:
             conn.execute("SELECT 1")
-    except Exception:
-        conn = open_db()
-        _local.conn = conn
-    return conn
+        except Exception:
+            conn = open_db()
+            _local.conn = conn
+        return conn
+
+
+def _replace_qmarks_outside_quotes(sql: str) -> str:
+    out: List[str] = []
+    in_single = False
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch == "'":
+            out.append(ch)
+            if in_single and i + 1 < n and sql[i + 1] == "'":
+                out.append("'")
+                i += 2
+                continue
+            in_single = not in_single
+        elif ch == "?" and not in_single:
+            out.append("%s")
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
 
 def _format_sql(sql: str) -> str:
     if _is_postgres:
-        formatted = sql.replace("?", "%s")
+        formatted = _replace_qmarks_outside_quotes(sql)
         # Ensure SQLite-style integer comparisons for boolean columns work seamlessly in PostgreSQL
         formatted = formatted.replace("is_duplicate = 0", "is_duplicate = FALSE")
         formatted = formatted.replace("is_duplicate = 1", "is_duplicate = TRUE")
@@ -186,48 +349,68 @@ def _format_sql(sql: str) -> str:
         return formatted
     return sql
 
+
 def one(sql: str, *params) -> Optional[Dict[str, Any]]:
-    conn = get_db()
     f_sql = _format_sql(sql)
     if _is_postgres:
-        with conn.cursor() as cur:
-            cur.execute(f_sql, params)
-            res = cur.fetchone()
-            return dict(res) if res else None
-    else:
+        for attempt in range(2):
+            try:
+                with _borrow_pg_conn() as (conn, _in_tx):
+                    with conn.cursor() as cur:
+                        cur.execute(f_sql, params)
+                        res = cur.fetchone()
+                        return dict(res) if res else None
+            except Exception as exc:
+                in_tx = getattr(_local, "tx_depth", 0) > 0
+                if attempt == 0 and not in_tx and type(exc).__name__ in ("OperationalError", "InterfaceError"):
+                    continue
+                raise
+    with _db_lock:
+        conn = get_db()
         cur = conn.execute(f_sql, params)
         return cur.fetchone()
 
+
 def all(sql: str, *params) -> List[Dict[str, Any]]:
-    conn = get_db()
     f_sql = _format_sql(sql)
     if _is_postgres:
-        with conn.cursor() as cur:
-            cur.execute(f_sql, params)
-            rows = cur.fetchall()
-            return [dict(r) for r in rows]
-    else:
+        for attempt in range(2):
+            try:
+                with _borrow_pg_conn() as (conn, _in_tx):
+                    with conn.cursor() as cur:
+                        cur.execute(f_sql, params)
+                        rows = cur.fetchall()
+                        return [dict(r) for r in rows]
+            except Exception as exc:
+                in_tx = getattr(_local, "tx_depth", 0) > 0
+                if attempt == 0 and not in_tx and type(exc).__name__ in ("OperationalError", "InterfaceError"):
+                    continue
+                raise
+    with _db_lock:
+        conn = get_db()
         cur = conn.execute(f_sql, params)
         return cur.fetchall()
 
+
 def run(sql: str, *params):
-    conn = get_db()
     f_sql = _format_sql(sql)
     if _is_postgres:
-        with conn.cursor() as cur:
-            cur.execute(f_sql, params)
-            if "RETURNING" in sql.upper():
-                row = cur.fetchone()
-                if _tx_depth == 0:
+        with _borrow_pg_conn() as (conn, in_tx):
+            with conn.cursor() as cur:
+                cur.execute(f_sql, params)
+                if "RETURNING" in sql.upper():
+                    row = cur.fetchone()
+                    if not in_tx and not conn.autocommit:
+                        conn.commit()
+                    if row:
+                        return list(row.values())[0] if isinstance(row, dict) else row[0]
+                if not in_tx and not conn.autocommit:
                     conn.commit()
-                if row:
-                    return list(row.values())[0] if isinstance(row, dict) else row[0]
-            if _tx_depth == 0:
-                conn.commit()
-            return cur
-    else:
+                return None
+    with _db_lock:
+        conn = get_db()
         cur = conn.execute(f_sql, params)
-        if _tx_depth == 0:
+        if _sqlite_tx_depth == 0:
             conn.commit()
         if "RETURNING" in sql.upper():
             row = cur.fetchone()
@@ -235,10 +418,15 @@ def run(sql: str, *params):
                 return list(row.values())[0] if isinstance(row, dict) else row[0]
         return cur
 
+
 KNOWN_BOOLEAN_COLS = {
     'active', 'is_active', 'is_owner_withdrawal', 'is_cleared', 'reconciled',
-    'delivered', 'returned', 'in_transit', 'paid', 'enabled', 'resolved'
+    'delivered', 'returned', 'in_transit', 'paid', 'enabled', 'resolved',
+    'is_default', 'is_global', 'send_whatsapp', 'is_immutable', 'is_enabled',
+    'is_few_shot', 'has_whatsapp', 'has_meta_sync', 'has_mushak',
+    'has_multi_brand', 'closes'
 }
+
 
 def _normalise(k: str, v: Any) -> Any:
     if v is None:
@@ -250,112 +438,138 @@ def _normalise(k: str, v: Any) -> Any:
         return json.dumps(v)
     return v
 
+
 def insert(table: str, row: Dict[str, Any]) -> int:
-    conn = get_db()
     keys = [k for k, v in row.items() if v is not None]
     vals = [_normalise(k, row[k]) for k in keys]
-    
+
     if _is_postgres:
         placeholders = ", ".join(["%s"] * len(keys))
-        if table in (
-            "sessions", "reason_codes", "scheduler_runs",
-            "saas_plans", "scheduled_jobs", "feature_flags",
-            "ai_guardrails", "ai_model_routes", "system_config"
-        ):
-            sql = f"INSERT INTO {table} ({', '.join(keys)}) VALUES ({placeholders})"
-            with conn.cursor() as cur:
-                cur.execute(sql, vals)
-                if _tx_depth == 0:
-                    conn.commit()
-            return 0
-        else:
-            sql = f"INSERT INTO {table} ({', '.join(keys)}) VALUES ({placeholders}) RETURNING id"
-            with conn.cursor() as cur:
-                cur.execute(sql, vals)
-                res = cur.fetchone()
-                row_id = res["id"] if res and "id" in res else 0
-                if _tx_depth == 0:
-                    conn.commit()
-    else:
+        with _borrow_pg_conn() as (conn, in_tx):
+            if table in (
+                "sessions", "password_resets", "reason_codes", "scheduler_runs",
+                "saas_plans", "scheduled_jobs", "feature_flags",
+                "ai_guardrails", "ai_model_routes", "system_config",
+                "webhook_deliveries", "idempotency_keys"
+            ):
+                sql = f"INSERT INTO {table} ({', '.join(keys)}) VALUES ({placeholders})"
+                with conn.cursor() as cur:
+                    cur.execute(sql, vals)
+                    if not in_tx and not conn.autocommit:
+                        conn.commit()
+                return 0
+            else:
+                sql = f"INSERT INTO {table} ({', '.join(keys)}) VALUES ({placeholders}) RETURNING id"
+                with conn.cursor() as cur:
+                    cur.execute(sql, vals)
+                    res = cur.fetchone()
+                    row_id = res["id"] if res and "id" in res else 0
+                    if not in_tx and not conn.autocommit:
+                        conn.commit()
+                return int(row_id)
+
+    with _db_lock:
+        conn = get_db()
         placeholders = ", ".join(["?"] * len(keys))
         sql = f"INSERT INTO {table} ({', '.join(keys)}) VALUES ({placeholders})"
         cur = conn.execute(sql, vals)
-        if _tx_depth == 0:
+        if _sqlite_tx_depth == 0:
             conn.commit()
-        row_id = cur.lastrowid
+        return int(cur.lastrowid)
 
-
-
-    return int(row_id)
 
 def update(table: str, row_id: int, changes: Dict[str, Any]):
-    conn = get_db()
     keys = [k for k, v in changes.items() if v is not None]
     if not keys:
         return
     vals = [_normalise(k, changes[k]) for k in keys]
-    
+
     if _is_postgres:
         set_clause = ", ".join([f"{k} = %s" for k in keys])
         sql = f"UPDATE {table} SET {set_clause} WHERE id = %s"
-        with conn.cursor() as cur:
-            cur.execute(sql, [*vals, row_id])
-            if _tx_depth == 0:
-                conn.commit()
-    else:
+        with _borrow_pg_conn() as (conn, in_tx):
+            with conn.cursor() as cur:
+                cur.execute(sql, [*vals, row_id])
+                if not in_tx and not conn.autocommit:
+                    conn.commit()
+        return
+
+    with _db_lock:
+        conn = get_db()
         set_clause = ", ".join([f"{k} = ?" for k in keys])
         sql = f"UPDATE {table} SET {set_clause} WHERE id = ?"
         conn.execute(sql, [*vals, row_id])
-        if _tx_depth == 0:
+        if _sqlite_tx_depth == 0:
             conn.commit()
-
 
 
 @contextmanager
 def tx():
-    global _tx_depth
-    conn = get_db()
-    name = f"sp{_tx_depth}"
-    
     if _is_postgres:
-        if _tx_depth == 0:
+        global _pg_pool
+        if _pg_pool is None:
+            open_db()
+        depth = getattr(_local, "tx_depth", 0)
+        name = f"sp{depth}"
+        if depth == 0:
+            conn = _pg_pool.getconn()
+            if getattr(conn, "closed", 0) != 0:
+                _pg_pool.putconn(conn, close=True)
+                conn = _pg_pool.getconn()
             conn.autocommit = False
-        with conn.cursor() as cur:
-            if _tx_depth > 0:
-                cur.execute(f"SAVEPOINT {name}")
-            _tx_depth += 1
+            _local.pg_tx_conn = conn
+            _local.tx_depth = 1
             try:
                 yield
-                _tx_depth -= 1
-                if _tx_depth == 0:
-                    conn.commit()
-                    conn.autocommit = True
-                else:
-                    cur.execute(f"RELEASE SAVEPOINT {name}")
+                conn.commit()
             except Exception:
-                _tx_depth -= 1
-                if _tx_depth == 0:
+                try:
                     conn.rollback()
-                    conn.autocommit = True
-                else:
-                    cur.execute(f"ROLLBACK TO SAVEPOINT {name}")
+                except Exception:
+                    pass
                 raise
-    else:
-        if _tx_depth == 0:
+            finally:
+                _local.tx_depth = 0
+                _local.pg_tx_conn = None
+                try:
+                    conn.autocommit = True
+                    _pg_pool.putconn(conn, close=getattr(conn, "closed", 0) != 0)
+                except Exception:
+                    pass
+        else:
+            conn = _local.pg_tx_conn
+            with conn.cursor() as cur:
+                cur.execute(f"SAVEPOINT {name}")
+                _local.tx_depth = depth + 1
+                try:
+                    yield
+                    _local.tx_depth = depth
+                    cur.execute(f"RELEASE SAVEPOINT {name}")
+                except Exception:
+                    _local.tx_depth = depth
+                    cur.execute(f"ROLLBACK TO SAVEPOINT {name}")
+                    raise
+        return
+
+    with _db_lock:
+        global _sqlite_tx_depth
+        conn = get_db()
+        name = f"sp{_sqlite_tx_depth}"
+        if _sqlite_tx_depth == 0:
             conn.execute("BEGIN IMMEDIATE")
         else:
             conn.execute(f"SAVEPOINT {name}")
-        _tx_depth += 1
+        _sqlite_tx_depth += 1
         try:
             yield
-            _tx_depth -= 1
-            if _tx_depth == 0:
+            _sqlite_tx_depth -= 1
+            if _sqlite_tx_depth == 0:
                 conn.execute("COMMIT")
             else:
                 conn.execute(f"RELEASE {name}")
         except Exception:
-            _tx_depth -= 1
-            if _tx_depth == 0:
+            _sqlite_tx_depth -= 1
+            if _sqlite_tx_depth == 0:
                 conn.execute("ROLLBACK")
             else:
                 conn.execute(f"ROLLBACK TO {name}")

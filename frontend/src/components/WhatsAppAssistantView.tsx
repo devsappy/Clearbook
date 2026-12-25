@@ -2,19 +2,76 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { apiWhatsApp } from '@/lib/api';
+import { useCurrency } from '@/lib/currencyContext';
+import { useEscapeKey } from '@/lib/useEscapeKey';
 import { WhatsAppStatusData, WhatsAppChatMessage } from '@/types';
+import { MessageCircleIcon, FileTextIcon, CheckIcon, CloseIcon, BarChartIcon } from './icons';
+
+function renderBotTextWithSvg(text: string) {
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith('📝')) {
+    return (
+      <div className="flex items-start gap-1.5">
+        <FileTextIcon className="w-3.5 h-3.5 text-[#025033] shrink-0 mt-0.5" />
+        <span className="whitespace-pre-line">{trimmed.slice('📝'.length).trimStart()}</span>
+      </div>
+    );
+  }
+  if (trimmed.startsWith('❌')) {
+    return (
+      <div className="flex items-start gap-1.5">
+        <CloseIcon className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
+        <span className="whitespace-pre-line">{trimmed.slice('❌'.length).trimStart()}</span>
+      </div>
+    );
+  }
+  if (trimmed.startsWith('✅')) {
+    return (
+      <div className="flex items-start gap-1.5">
+        <CheckIcon className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+        <span className="whitespace-pre-line">{trimmed.slice('✅'.length).trimStart()}</span>
+      </div>
+    );
+  }
+  if (trimmed.startsWith('📊')) {
+    return (
+      <div className="flex items-start gap-1.5">
+        <BarChartIcon className="w-3.5 h-3.5 text-[#025033] shrink-0 mt-0.5" />
+        <span className="whitespace-pre-line">{trimmed.slice('📊'.length).trimStart()}</span>
+      </div>
+    );
+  }
+  return <div className="whitespace-pre-line">{text}</div>;
+}
 
 interface WhatsAppAssistantViewProps {
   onOpenDrawer?: () => void;
+  showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewProps) {
+export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssistantViewProps) {
+  const { symbol } = useCurrency();
   const [telemetry, setTelemetry] = useState<WhatsAppStatusData | null>(null);
   const [messages, setMessages] = useState<WhatsAppChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [loading, setLoading] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const [digestModalOpen, setDigestModalOpen] = useState(false);
+  const [digestTime, setDigestTime] = useState('09:00');
+  const [digestLang, setDigestLang] = useState('বাংলা');
+  const [savingDigest, setSavingDigest] = useState(false);
+
+  const [sendersModalOpen, setSendersModalOpen] = useState(false);
+  const [senderUserId, setSenderUserId] = useState<number | ''>('');
+  const [senderPhone, setSenderPhone] = useState('');
+  const [savingSender, setSavingSender] = useState(false);
+
+  useEscapeKey(digestModalOpen || sendersModalOpen, () => {
+    setDigestModalOpen(false);
+    setSendersModalOpen(false);
+  });
 
   const loadData = React.useCallback(async () => {
     try {
@@ -24,17 +81,60 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
         apiWhatsApp.getConversation(),
       ]);
       setTelemetry(overviewRes);
+      if (overviewRes?.daily_digest?.sends_at) setDigestTime(overviewRes.daily_digest.sends_at);
+      if (overviewRes?.daily_digest?.language) setDigestLang(overviewRes.daily_digest.language);
+      if (overviewRes?.authorized_senders?.length) {
+        setSenderUserId((prev) => {
+          if (prev !== '') return prev;
+          const first = overviewRes.authorized_senders[0];
+          setSenderPhone(first.number === 'Not registered' ? '' : first.number);
+          return first.id;
+        });
+      }
       if (convRes?.messages && convRes.messages.length > 0) {
         setMessages(convRes.messages);
       } else {
         setMessages([]);
       }
-    } catch (err) {
-      console.error('Failed to load WhatsApp data', err);
+    } catch (err: any) {
+      if (showToast) showToast(err?.message || 'Failed to load WhatsApp assistant data', 'error');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showToast]);
+
+  const handleSaveDigest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingDigest(true);
+    try {
+      const { api } = await import('@/lib/api');
+      await api.put('/api/whatsapp/settings', { sends_at: digestTime, language: digestLang });
+      setDigestModalOpen(false);
+      if (showToast) showToast('Daily digest settings saved.', 'success');
+      await loadData();
+    } catch (err: any) {
+      if (showToast) showToast(err?.message || 'Failed to save digest settings', 'error');
+    } finally {
+      setSavingDigest(false);
+    }
+  };
+
+  const handleSaveSenderPhone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!senderUserId || !senderPhone.trim()) return;
+    setSavingSender(true);
+    try {
+      const { api } = await import('@/lib/api');
+      await api.put('/api/whatsapp/settings', { sender_user_id: Number(senderUserId), sender_whatsapp: senderPhone.trim() });
+      setSendersModalOpen(false);
+      if (showToast) showToast('Authorized sender WhatsApp number updated.', 'success');
+      await loadData();
+    } catch (err: any) {
+      if (showToast) showToast(err?.message || 'Failed to update sender number', 'error');
+    } finally {
+      setSavingSender(false);
+    }
+  };
 
   useEffect(() => {
     loadData();
@@ -66,7 +166,7 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
       if (res.replies && res.replies.length > 0) {
         for (let i = 0; i < res.replies.length; i++) {
           const replyText = res.replies[i];
-          const isDraftCard = replyText.includes('📝 এই এন্ট্রিটি ড্রাফট করা হয়েছে:');
+          const isDraftCard = replyText.includes('এই এন্ট্রিটি ড্রাফট করা হয়েছে:');
           const botMsg: WhatsAppChatMessage = {
             id: `bot-${Date.now()}-${i}`,
             sender: 'bot',
@@ -86,7 +186,7 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
       const updatedOverview = await apiWhatsApp.getOverview();
       setTelemetry(updatedOverview);
     } catch (err: any) {
-      alert(err.message || 'Failed to simulate WhatsApp message');
+      if (showToast) showToast(err?.message || 'Failed to simulate WhatsApp message', 'error');
     } finally {
       setIsSending(false);
     }
@@ -100,6 +200,8 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
   const lastMessageIn = telemetry?.connection?.last_message_in || 'None';
   const ledgerSync = telemetry?.ledger_last_synced || 'Recently';
 
+  const isConnected = (telemetry?.connection as any)?.connected !== false && businessNumber !== 'Not connected';
+
   if (loading && !telemetry) {
     return (
       <div className="flex items-center justify-center py-24 text-slate-400 text-sm">
@@ -109,26 +211,26 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
   }
 
   return (
-    <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-12">
+    <div className="flex flex-col gap-6 w-full pb-12">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 gap-4 border-b border-slate-200/80">
         <div className="flex flex-col">
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">WhatsApp assistant</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Connected · last message received {lastMessageIn} · ledger last synced {ledgerSync}
+            {isConnected ? 'Connected' : 'Ready'} · last message received {lastMessageIn} · ledger last synced {ledgerSync}
           </p>
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
           <button
             onClick={() => handleSendMessage('প্যাকেজিং ৪০০ টাকা')}
-            className="border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-2xs transition"
+            className="border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-sm transition"
           >
             Send a test message
           </button>
           <button
-            onClick={() => (onOpenDrawer ? onOpenDrawer() : alert('Daily digest configuration available in settings.'))}
-            className="bg-[#062E1F] hover:bg-[#0B3B28] text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-xs transition"
+            onClick={() => (onOpenDrawer ? onOpenDrawer() : setDigestModalOpen(true))}
+            className="bg-[#062E1F] hover:bg-[#0B3B28] text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-sm transition"
           >
             Assistant settings
           </button>
@@ -139,7 +241,7 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: 2-Way Simulator (~48% width / col-span-6) */}
         <div className="lg:col-span-6 flex flex-col gap-3">
-          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xs overflow-hidden flex flex-col h-[680px]">
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden flex flex-col h-[680px]">
             {/* Chat Stream Header */}
             <div className="p-3.5 bg-[#062E1F] text-white flex items-center justify-between border-b border-[#0A3725]">
               <div className="flex items-center gap-2.5">
@@ -161,8 +263,8 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
             <div className="flex-1 p-4 overflow-y-auto bg-[#F0F2F5] flex flex-col gap-3">
               {messages.length === 0 ? (
                 <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-slate-400">
-                  <div className="w-12 h-12 rounded-full bg-slate-200/80 flex items-center justify-center text-xl mb-2 text-slate-600">
-                    💬
+                  <div className="w-12 h-12 rounded-full bg-slate-200/80 flex items-center justify-center mb-2 text-slate-600">
+                    <MessageCircleIcon className="w-6 h-6" />
                   </div>
                   <p className="text-xs font-semibold text-slate-600">No WhatsApp messages yet</p>
                   <p className="text-[11px] text-slate-400 mt-1 max-w-xs">
@@ -178,7 +280,7 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
                       className={`flex flex-col max-w-[85%] ${isUser ? 'self-end items-end' : 'self-start items-start'}`}
                     >
                       <div
-                        className={`p-3 rounded-2xl text-xs leading-relaxed shadow-2xs ${
+                        className={`p-3 rounded-2xl text-xs leading-relaxed shadow-sm ${
                           isUser
                             ? 'bg-[#DCF8C6] text-slate-900 rounded-tr-none'
                             : 'bg-white text-slate-900 rounded-tl-none border border-slate-200/80'
@@ -193,7 +295,9 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
                             </div>
                             <div className="flex justify-between font-medium">
                               <span className="text-slate-500">টাকা:</span>
-                              <span className="font-bold text-slate-900">৳{msg.draft_card.amount}</span>
+                              <span className="font-bold font-mono tabular-nums text-slate-900">
+                                {symbol.trim()}{Number(msg.draft_card.amount || 0).toLocaleString('en-US')}
+                              </span>
                             </div>
                             <div className="flex justify-between font-medium">
                               <span className="text-slate-500">তারিখ:</span>
@@ -206,7 +310,11 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
                           </div>
                         )}
 
-                        <div className="whitespace-pre-line">{msg.text}</div>
+                        {isUser ? (
+                          <div className="whitespace-pre-line">{msg.text}</div>
+                        ) : (
+                          renderBotTextWithSvg(msg.text)
+                        )}
                       </div>
                       <span className="text-[10px] text-slate-400 mt-1 px-1">{msg.timestamp}</span>
                     </div>
@@ -222,35 +330,35 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
               <button
                 type="button"
                 onClick={() => handleQuickChip('প্যাকেজিং ৫০০ টাকা')}
-                className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 whitespace-nowrap shadow-2xs"
+                className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 whitespace-nowrap shadow-sm"
               >
                 প্যাকেজিং ৫০০ টাকা
               </button>
               <button
                 type="button"
                 onClick={() => handleQuickChip('salary 15000')}
-                className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 whitespace-nowrap shadow-2xs"
+                className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 whitespace-nowrap shadow-sm"
               >
                 salary 15000
               </button>
               <button
                 type="button"
                 onClick={() => handleQuickChip('হ্যাঁ')}
-                className="px-2.5 py-1 rounded-full bg-[#E6F7EF] hover:bg-emerald-100 text-[#025033] font-bold border border-[#CAE4D8] whitespace-nowrap shadow-2xs"
+                className="px-2.5 py-1 rounded-full bg-[#E6F7EF] hover:bg-emerald-100 text-[#025033] font-bold border border-[#CAE4D8] whitespace-nowrap shadow-sm"
               >
                 হ্যাঁ
               </button>
               <button
                 type="button"
                 onClick={() => handleQuickChip('না')}
-                className="px-2.5 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold border border-rose-200 whitespace-nowrap shadow-2xs"
+                className="px-2.5 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold border border-rose-200 whitespace-nowrap shadow-sm"
               >
                 না
               </button>
               <button
                 type="button"
                 onClick={() => handleQuickChip('আজকের হিসাব')}
-                className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 whitespace-nowrap shadow-2xs"
+                className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 whitespace-nowrap shadow-sm"
               >
                 আজকের হিসাব
               </button>
@@ -274,7 +382,7 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
               <button
                 type="submit"
                 disabled={isSending || !chatInput.trim()}
-                className="px-4 py-2.5 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold shadow-xs disabled:opacity-40 transition"
+                className="px-4 py-2.5 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold shadow-sm disabled:opacity-40 transition"
               >
                 {isSending ? 'Sending...' : 'Send'}
               </button>
@@ -292,17 +400,21 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
           {/* Top 2 Cards: Connection & Daily Digest */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Card 1: Connection */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs flex flex-col gap-2.5">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-800">Connection</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F7EF] text-[#025033] border border-[#CAE4D8]">
-                  Connected
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  isConnected
+                    ? 'bg-[#E6F7EF] text-[#025033] border-[#CAE4D8]'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}>
+                  {isConnected ? 'Connected' : 'Pending'}
                 </span>
               </div>
               <div className="flex flex-col gap-1 text-xs pt-1">
                 <div className="flex justify-between py-0.5 border-b border-slate-100">
                   <span className="text-slate-500">Business number:</span>
-                  <span className="font-semibold text-slate-800">{businessNumber}</span>
+                  <span className="font-semibold font-mono tabular-nums text-slate-800">{businessNumber}</span>
                 </div>
                 <div className="flex justify-between py-0.5 border-b border-slate-100">
                   <span className="text-slate-500">Last message in:</span>
@@ -310,22 +422,22 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
                 </div>
                 <div className="flex justify-between py-0.5 border-b border-slate-100">
                   <span className="text-slate-500">Failed sends, 30 days:</span>
-                  <span className="font-semibold text-slate-800">{telemetry?.connection?.failed_sends_30d ?? 0}</span>
+                  <span className="font-semibold font-mono tabular-nums text-slate-800">{telemetry?.connection?.failed_sends_30d ?? 0}</span>
                 </div>
                 <div className="flex justify-between py-0.5">
                   <span className="text-slate-500">Entries created this month:</span>
-                  <span className="font-bold text-slate-900">{telemetry?.connection?.entries_created_this_month ?? 0}</span>
+                  <span className="font-bold font-mono tabular-nums text-slate-900">{telemetry?.connection?.entries_created_this_month ?? 0}</span>
                 </div>
               </div>
             </div>
 
             {/* Card 2: Daily digest */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs flex flex-col gap-2.5">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-800">Daily digest</span>
                 <button
                   type="button"
-                  onClick={() => alert('Digest settings modal')}
+                  onClick={() => setDigestModalOpen(true)}
                   className="text-xs font-semibold text-[#062E1F] hover:underline"
                 >
                   Change
@@ -334,7 +446,7 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
               <div className="flex flex-col gap-1 text-xs pt-1">
                 <div className="flex justify-between py-0.5 border-b border-slate-100">
                   <span className="text-slate-500">Sends at:</span>
-                  <span className="font-semibold text-slate-800">{telemetry?.daily_digest?.sends_at ?? '—'} · Asia/Dhaka</span>
+                  <span className="font-semibold font-mono tabular-nums text-slate-800">{telemetry?.daily_digest?.sends_at ?? '—'} · Asia/Dhaka</span>
                 </div>
                 <div className="flex justify-between py-0.5 border-b border-slate-100">
                   <span className="text-slate-500">Language:</span>
@@ -353,7 +465,7 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
           </div>
 
           {/* Card 3: Who may send entries */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs flex flex-col gap-3">
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <div className="flex flex-col">
                 <span className="text-xs font-bold text-slate-800">Who may send entries</span>
@@ -361,7 +473,7 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
               </div>
               <button
                 type="button"
-                onClick={() => alert('Manage authorized numbers modal')}
+                onClick={() => setSendersModalOpen(true)}
                 className="text-xs font-semibold text-[#062E1F] hover:underline shrink-0"
               >
                 Manage
@@ -372,22 +484,22 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-100 text-[10px] font-bold text-slate-400">
-                    <th className="py-2 px-2">PERSON</th>
-                    <th className="py-2 px-2">NUMBER</th>
-                    <th className="py-2 px-2">MAY SEND</th>
-                    <th className="py-2 px-2 text-right">NEEDS CONFIRMATION</th>
+                    <th className="py-2 px-3">PERSON</th>
+                    <th className="py-2 px-3">NUMBER</th>
+                    <th className="py-2 px-3">MAY SEND</th>
+                    <th className="py-2 px-3 text-right">NEEDS CONFIRMATION</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-normal">
                   {(telemetry?.authorized_senders && telemetry.authorized_senders.length > 0) ? (
                     telemetry.authorized_senders.map((u) => (
                       <tr key={u.id} className="hover:bg-slate-50">
-                        <td className="py-2 px-2 font-semibold text-slate-800">
+                        <td className="py-2 px-3 font-semibold text-slate-800">
                           {u.person} <span className="text-[10px] text-slate-400 font-normal">({u.role})</span>
                         </td>
-                        <td className="py-2 px-2 text-slate-500">{u.number}</td>
-                        <td className="py-2 px-2 text-slate-600 truncate max-w-[150px]">{u.may_send}</td>
-                        <td className="py-2 px-2 text-right font-medium text-slate-800">{u.needs_confirmation}</td>
+                        <td className="py-2 px-3 font-mono tabular-nums text-slate-500">{u.number}</td>
+                        <td className="py-2 px-3 text-slate-600 truncate max-w-[150px]">{u.may_send}</td>
+                        <td className="py-2 px-3 text-right font-medium text-slate-800">{u.needs_confirmation}</td>
                       </tr>
                     ))
                   ) : (
@@ -403,7 +515,7 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
           </div>
 
           {/* Card 4: Confirmation log */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs flex flex-col gap-3">
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <div className="flex flex-col">
                 <span className="text-xs font-bold text-slate-800">Confirmation log</span>
@@ -416,20 +528,20 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-100 text-[10px] font-bold text-slate-400">
-                    <th className="py-2 px-2">WHEN</th>
-                    <th className="py-2 px-2">WHAT WAS SAID</th>
-                    <th className="py-2 px-2">WHAT WE UNDERSTOOD</th>
-                    <th className="py-2 px-2 text-right">ANSWER</th>
+                    <th className="py-2 px-3">WHEN</th>
+                    <th className="py-2 px-3">WHAT WAS SAID</th>
+                    <th className="py-2 px-3">WHAT WE UNDERSTOOD</th>
+                    <th className="py-2 px-3 text-right">ANSWER</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-normal">
                   {(telemetry?.confirmation_log && telemetry.confirmation_log.length > 0) ? (
                     telemetry.confirmation_log.map((log) => (
                       <tr key={log.id} className="hover:bg-slate-50">
-                        <td className="py-2 px-2 text-slate-500 whitespace-nowrap">{log.when}</td>
-                        <td className="py-2 px-2 font-medium text-slate-800 truncate max-w-[120px]">{log.what_was_said}</td>
-                        <td className="py-2 px-2 text-slate-600 truncate max-w-[140px]">{log.what_we_understood}</td>
-                        <td className="py-2 px-2 text-right">
+                        <td className="py-2 px-3 font-mono tabular-nums text-slate-500 whitespace-nowrap">{log.when}</td>
+                        <td className="py-2 px-3 font-medium text-slate-800 truncate max-w-[120px]">{log.what_was_said}</td>
+                        <td className="py-2 px-3 text-slate-600 truncate max-w-[140px]">{log.what_we_understood}</td>
+                        <td className="py-2 px-3 text-right">
                           {log.answer === 'confirmed' ? (
                             <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
                               Confirmed
@@ -463,6 +575,151 @@ export function WhatsAppAssistantView({ onOpenDrawer }: WhatsAppAssistantViewPro
           </div>
         </div>
       </div>
+
+      {/* Daily Digest Modal */}
+      {digestModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setDigestModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 flex flex-col gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Daily digest schedule</h3>
+                <p className="text-xs text-slate-500">Choose when and in which language your store summary arrives</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDigestModalOpen(false)}
+                aria-label="Close modal"
+                className="text-slate-400 hover:text-slate-600 p-1"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveDigest} className="flex flex-col gap-3.5">
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-semibold text-slate-700">Send time (Asia/Dhaka)</label>
+                <input
+                  type="time"
+                  required
+                  value={digestTime}
+                  onChange={(e) => setDigestTime(e.target.value)}
+                  className="text-xs px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-semibold text-slate-700">Digest language</label>
+                <select
+                  value={digestLang}
+                  onChange={(e) => setDigestLang(e.target.value)}
+                  className="text-xs px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                >
+                  <option value="বাংলা">বাংলা (Bengali)</option>
+                  <option value="English">English</option>
+                </select>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setDigestModalOpen(false)}
+                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingDigest}
+                  className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold shadow-sm disabled:opacity-50"
+                >
+                  {savingDigest ? 'Saving...' : 'Save digest settings'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Manage Authorized Senders Modal */}
+      {sendersModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSendersModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 flex flex-col gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Manage authorized WhatsApp senders</h3>
+                <p className="text-xs text-slate-500">Assign or update the registered WhatsApp number for a team member</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSendersModalOpen(false)}
+                aria-label="Close modal"
+                className="text-slate-400 hover:text-slate-600 p-1"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSenderPhone} className="flex flex-col gap-3.5">
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-semibold text-slate-700">Team member</label>
+                <select
+                  value={senderUserId}
+                  onChange={(e) => {
+                    const id = e.target.value ? Number(e.target.value) : '';
+                    setSenderUserId(id);
+                    const found = telemetry?.authorized_senders?.find((s) => s.id === id);
+                    setSenderPhone(found && found.number !== 'Not registered' ? found.number : '');
+                  }}
+                  className="text-xs px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                >
+                  {(telemetry?.authorized_senders || []).map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.person} ({u.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-semibold text-slate-700">WhatsApp phone number</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="+88017XXXXXXXX"
+                  value={senderPhone}
+                  onChange={(e) => setSenderPhone(e.target.value)}
+                  className="text-xs px-3 py-2 border border-slate-200 rounded-xl font-mono"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setSendersModalOpen(false)}
+                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingSender || !senderUserId}
+                  className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold shadow-sm disabled:opacity-50"
+                >
+                  {savingSender ? 'Saving...' : 'Update number'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

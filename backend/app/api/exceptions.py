@@ -12,10 +12,10 @@ from pydantic import BaseModel
 from app.api.auth import get_current_user
 from app.domain.exceptions import (
     list_exceptions, get_exception, resolve, resolve_short_settlement, seed_reason_codes,
-    unresolved_totals, EXCEPTION_TYPES,
+    unresolved_totals, scan_merchant, EXCEPTION_TYPES,
 )
 from app.db.session import all as db_all
-from app.lib.dates import today, add_days
+from app.lib.dates import today, add_days, month_start
 
 router = APIRouter(prefix="/api/exceptions", tags=["Exception Queue"])
 
@@ -42,7 +42,11 @@ class SnoozeInput(BaseModel):
 
 from datetime import datetime, timezone
 
-def _serialize(e: Dict[str, Any]) -> Dict[str, Any]:
+def _serialize(
+    e: Dict[str, Any],
+    orders_map: Optional[Dict[int, Dict[str, Any]]] = None,
+    products_map: Optional[Dict[int, Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     value = int(e.get('value') or 0)
     etype = e.get('type')
     exc_type = 'product_without_price' if etype == 'missing_cost' else etype
@@ -57,11 +61,16 @@ def _serialize(e: Dict[str, Any]) -> Dict[str, Any]:
     elif isinstance(raw_details, dict):
         details = raw_details
 
-    raised_at_str = e.get('raised_at')
+    raised_at_val = e.get('raised_at')
     age_days = 0
-    if raised_at_str:
+    if raised_at_val:
         try:
-            dt = datetime.fromisoformat(raised_at_str.replace("Z", "+00:00"))
+            if isinstance(raised_at_val, datetime):
+                dt = raised_at_val if raised_at_val.tzinfo else raised_at_val.replace(tzinfo=timezone.utc)
+            else:
+                dt = datetime.fromisoformat(str(raised_at_val).replace("Z", "+00:00"))
+                if not dt.tzinfo:
+                    dt = dt.replace(tzinfo=timezone.utc)
             now = datetime.now(timezone.utc)
             age_days = max(0, (now - dt).days)
         except Exception:
@@ -71,27 +80,41 @@ def _serialize(e: Dict[str, Any]) -> Dict[str, Any]:
     customer_name = None
     order_total_taka = None
     settled_total_taka = None
-    if e.get('order_id'):
-        o = db_all("SELECT external_id, customer_name, total, cod_amount FROM orders WHERE id = ?", e['order_id'])
-        if o:
-            order_ref = o[0].get('external_id')
-            customer_name = o[0].get('customer_name')
-            order_total_taka = round((o[0].get('total') or 0) / 100, 2)
+    oid = e.get('order_id')
+    if oid:
+        o_row = orders_map.get(oid) if orders_map is not None else None
+        if o_row is None and orders_map is None:
+            o = db_all("SELECT id, external_id, customer_name, total, cod_amount FROM orders WHERE id = ?", oid)
+            o_row = o[0] if o else None
+        if o_row:
+            order_ref = o_row.get('external_id')
+            customer_name = o_row.get('customer_name')
+            order_total_taka = round((o_row.get('total') or 0) / 100, 2)
     if details:
         order_ref = order_ref or details.get('order_ref') or details.get('consignment_id') or details.get('external_id')
         customer_name = customer_name or details.get('customer_name')
-        if details.get('order_total_poisha'):
-            order_total_taka = round(details['order_total_poisha'] / 100, 2)
-        if details.get('settled_poisha'):
-            settled_total_taka = round(details['settled_poisha'] / 100, 2)
+        ot = details.get('order_total_poisha') if details.get('order_total_poisha') is not None else (details.get('order_total') if details.get('order_total') is not None else details.get('order_cod'))
+        if ot is not None:
+            order_total_taka = round(int(ot) / 100.0, 2)
+        st_amt = details.get('settled_poisha') if details.get('settled_poisha') is not None else details.get('settled_amount')
+        if st_amt is not None:
+            settled_total_taka = round(int(st_amt) / 100.0, 2)
 
     product_sku = None
-    if e.get('product_id'):
-        p = db_all("SELECT sku, name FROM products WHERE id = ?", e['product_id'])
-        if p:
-            product_sku = p[0].get('sku')
+    pid = e.get('product_id')
+    if pid:
+        p_row = products_map.get(pid) if products_map is not None else None
+        if p_row is None and products_map is None:
+            p = db_all("SELECT id, sku, name FROM products WHERE id = ?", pid)
+            p_row = p[0] if p else None
+        if p_row:
+            product_sku = p_row.get('sku')
             if not customer_name:
-                customer_name = p[0].get('name')
+                customer_name = p_row.get('name')
+    if not product_sku and details:
+        product_sku = details.get('sku')
+    if not customer_name and details:
+        customer_name = details.get('name')
 
     return {
         'id': e['id'],
@@ -101,31 +124,32 @@ def _serialize(e: Dict[str, Any]) -> Dict[str, Any]:
         'status': e['status'],
         'value_poisha': value,
         'value_taka': round(value / 100, 2),
-        'order_id': e.get('order_id'),
-        'product_id': e.get('product_id'),
+        'order_id': oid,
+        'product_id': pid,
         'courier': e.get('courier'),
         'settlement_row_id': e.get('settlement_row_id'),
-        'order_ref': order_ref or f"ORD-{e.get('order_id')}" if e.get('order_id') else None,
+        'order_ref': order_ref or f"ORD-{oid}" if oid else None,
         'customer_name': customer_name or 'Customer',
         'product_sku': product_sku,
         'order_total_taka': order_total_taka,
         'settled_total_taka': settled_total_taka,
         'age_days': age_days,
         'details': details,
-        'raised_at': e.get('raised_at'),
+        'raised_at': raised_at_val.isoformat() if isinstance(raised_at_val, datetime) else raised_at_val,
         'raised_by': e.get('raised_by'),
         'snoozed_until': e.get('snoozed_until'),
         'resolution': e.get('resolution'),
         'resolution_data': e.get('resolution_data'),
-        'resolved_at': e.get('resolved_at'),
+        'resolved_at': e.get('resolved_at').isoformat() if isinstance(e.get('resolved_at'), datetime) else e.get('resolved_at'),
         'resolved_by': e.get('resolved_by'),
         'actions': ACTIONS.get(exc_type, []),
     }
 
 
 @router.get("")
-async def list_exception_queue(
+def list_exception_queue(
     status: str = Query('open'),
+    period: Optional[str] = Query(None),
     from_date: Optional[str] = Query(None, alias="from"),
     to_date: Optional[str] = Query(None, alias="to"),
     sort: str = Query('oldest'), # oldest | newest
@@ -137,6 +161,18 @@ async def list_exception_queue(
     m_id = current["merchantId"]
     if status not in ('open', 'resolved', 'all'):
         raise HTTPException(status_code=400, detail="status must be open, resolved or all")
+
+    if period and not from_date and not to_date:
+        t_d = today()
+        if period == "this_month":
+            from_date, to_date = month_start(t_d), t_d
+        elif period in ("quarter", "this_quarter"):
+            cur_year = int(t_d[:4])
+            cur_month = int(t_d[5:7])
+            q_start_m = ((cur_month - 1) // 3) * 3 + 1
+            from_date, to_date = f"{cur_year}-{q_start_m:02d}-01", t_d
+        elif period in ("year", "this_year"):
+            from_date, to_date = f"{t_d[:4]}-01-01", t_d
 
     if status == 'all':
         sql = "SELECT * FROM exception_queue WHERE merchant_id = ?"
@@ -158,15 +194,34 @@ async def list_exception_queue(
         
     rows = db_all(sql, *params)
 
-    order_ids = [r['order_id'] for r in rows if r.get('order_id')]
-    product_ids = [r['product_id'] for r in rows if r.get('product_id')]
+    order_ids = list({r['order_id'] for r in rows if r.get('order_id')})
+    product_ids = list({r['product_id'] for r in rows if r.get('product_id')})
+
+    orders_map: Dict[int, Dict[str, Any]] = {}
+    if order_ids:
+        ph = ", ".join(["?"] * len(order_ids))
+        for orow in db_all(
+            f"SELECT id, external_id, customer_name, total, cod_amount FROM orders WHERE merchant_id = ? AND id IN ({ph})",
+            m_id, *order_ids,
+        ):
+            orders_map[orow['id']] = orow
+
+    products_map: Dict[int, Dict[str, Any]] = {}
+    if product_ids:
+        ph = ", ".join(["?"] * len(product_ids))
+        for prow in db_all(
+            f"SELECT id, sku, name FROM products WHERE merchant_id = ? AND id IN ({ph})",
+            m_id, *product_ids,
+        ):
+            products_map[prow['id']] = prow
+
     context_refs = {
         'order_ids': order_ids,
         'product_ids': product_ids,
     }
 
     totals = unresolved_totals(m_id)
-    items = [_serialize(e) for e in rows]
+    items = [_serialize(e, orders_map=orders_map, products_map=products_map) for e in rows]
     
     oldest_days = max([item['age_days'] for item in items if item['status'] == 'open'] or [0])
 
@@ -190,8 +245,19 @@ async def list_exception_queue(
     }
 
 
+@router.post("/scan")
+def scan_merchant_exceptions(current: Dict[str, Any] = Depends(get_current_user)):
+    """POST /api/exceptions/scan -> runs merchant discrepancy & parcel watchdog scan."""
+    m_id = current["merchantId"]
+    result = scan_merchant(m_id)
+    totals = unresolved_totals(m_id)
+    from app.api.dashboard import invalidate_dashboard_cache
+    invalidate_dashboard_cache(m_id)
+    return {"ok": True, "scanned": result, "count": totals.get("count", 0)}
+
+
 @router.get("/{exception_id}")
-async def exception_detail(exception_id: int, current: Dict[str, Any] = Depends(get_current_user)):
+def exception_detail(exception_id: int, current: Dict[str, Any] = Depends(get_current_user)):
     """
     GET /api/exceptions/{id} → the same shape as one list item, plus the full
     context payload in `details`.
@@ -205,7 +271,7 @@ async def exception_detail(exception_id: int, current: Dict[str, Any] = Depends(
 
 
 @router.post("/{exception_id}/resolve")
-async def resolve_exception(
+def resolve_exception(
     exception_id: int,
     body: ResolveInput,
     current: Dict[str, Any] = Depends(get_current_user),
@@ -237,11 +303,13 @@ async def resolve_exception(
         result = resolve(m_id, exception_id, body.action, body.model_dump(), actor)
     except ValueError as err:
         raise HTTPException(status_code=400, detail=str(err))
+    from app.api.dashboard import invalidate_dashboard_cache
+    invalidate_dashboard_cache(m_id)
     return {"ok": True, **result}
 
 
 @router.post("/{exception_id}/snooze")
-async def snooze_exception(
+def snooze_exception(
     exception_id: int,
     body: SnoozeInput,
     current: Dict[str, Any] = Depends(get_current_user),
@@ -266,6 +334,8 @@ async def snooze_exception(
 
     from app.lib.audit import log_audit
     from app.lib.events import event_bus
+    from app.api.dashboard import invalidate_dashboard_cache
+    invalidate_dashboard_cache(m_id)
     event_bus.broadcast('exception_snoozed', {'exceptionId': exception_id, 'until': until}, m_id)
     log_audit(merchant_id=m_id, action="exception_snoozed", actor=current["actor"],
               entity="exception_queue", entity_id=exception_id,

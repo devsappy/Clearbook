@@ -1,13 +1,16 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { apiExpenses } from '@/lib/api';
-import { ExpensesSummaryResponse, RecurringExpensesResponse, ExpenseEntryItem, User } from '@/types';
+import { apiExpenses, newIdempotencyKey } from '@/lib/api';
+import { useCurrency } from '@/lib/currencyContext';
+import { ExpensesSummaryResponse, RecurringExpensesResponse, RecurringExpenseItem, ExpenseEntryItem, User } from '@/types';
+import { CheckIcon, CloseIcon } from './icons';
 
 interface ExpensesViewProps {
   currentUser?: User | null;
   onNavigate?: (tab: string) => void;
   onOpenAddExpenseModal?: () => void;
+  showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
 // Format number with commas
@@ -92,13 +95,17 @@ function formatHeadTitle(head: string): string {
   return map[head] || head.replace(/_/g, ' ');
 }
 
-export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }: ExpensesViewProps) {
+export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal, showToast }: ExpensesViewProps) {
+  const { currency, symbol } = useCurrency();
+  const sym = symbol.trim();
   const [period, setPeriod] = useState<'this_month' | 'quarter' | 'year'>('this_month');
   const [summary, setSummary] = useState<ExpensesSummaryResponse | null>(null);
   const [recurring, setRecurring] = useState<RecurringExpensesResponse | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [recurringModalOpen, setRecurringModalOpen] = useState(false);
+  const expenseIdemKeyRef = useRef<string>('');
+  const recurringIdemKeyRef = useRef<string>('');
 
   // Add Expense inline form state
   const [formHead, setFormHead] = useState('packaging');
@@ -109,8 +116,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
   const [formError, setFormError] = useState('');
   const formRef = useRef<HTMLDivElement>(null);
 
-  // Fixed Cost Prorated State (PDF Requirement 9)
-  const [fixedCostMonthly, setFixedCostMonthly] = useState<number>(100000);
+  // Fixed Cost Prorated State (dynamically derived from recurring overheads & posted fixed expenses)
   const [customFxRate, setCustomFxRate] = useState<number>(122.50);
 
   // New recurring expense inline in modal
@@ -127,10 +133,12 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
       ]);
       setSummary(sumRes);
       setRecurring(recRes);
-    } catch (err) {
-      console.error('Failed to load expenses data', err);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to load expenses data';
+      setFormError(msg);
+      if (showToast) showToast(msg, 'error');
     }
-  }, [period]);
+  }, [period, showToast]);
 
   useEffect(() => {
     loadData();
@@ -145,12 +153,14 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
     setFormSuccess('');
     setFormError('');
     try {
+      const idemKey = expenseIdemKeyRef.current || newIdempotencyKey('exp');
+      expenseIdemKeyRef.current = idemKey;
       if (formHead === 'owner_withdrawal') {
         await apiExpenses.createWithdrawal({
           amount: amountNum,
           date: formDate,
           note: formDescription,
-        });
+        }, { idempotencyKey: idemKey });
       } else {
         const headMapping: Record<string, string> = {
           courier: 'courier_delivery',
@@ -164,17 +174,19 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
           amount: amountNum,
           date: formDate,
           note: formDescription,
-        });
+        }, { idempotencyKey: idemKey });
       }
+      expenseIdemKeyRef.current = '';
       setFormAmount('');
       setFormDescription('');
       setFormSuccess('Entry recorded in ledger.');
+      if (showToast) showToast('Expense recorded in ledger.', 'success');
       setTimeout(() => setFormSuccess(''), 3000);
       await loadData();
     } catch (err: any) {
       const msg = err.message || 'Failed to save expense';
       setFormError(msg);
-      alert(msg);
+      if (showToast) showToast(msg, 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -185,7 +197,10 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
     const amt = parseFloat(newRecAmount);
     if (!amt || amt <= 0) return;
     setIsCreatingRec(true);
+    setFormError('');
     try {
+      const idemKey = recurringIdemKeyRef.current || newIdempotencyKey('rec');
+      recurringIdemKeyRef.current = idemKey;
       await apiExpenses.createRecurring({
         head: newRecHead,
         name: formatHeadTitle(newRecHead),
@@ -193,13 +208,27 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
         amount_poisha: Math.round(amt * 100),
         amount_taka: amt,
         posts_on_day: parseInt(newRecDay, 10) || 1,
-      } as any);
+      } as any, { idempotencyKey: idemKey });
+      recurringIdemKeyRef.current = '';
       setNewRecAmount('');
+      if (showToast) showToast('Recurring overhead saved.', 'success');
       await loadData();
     } catch (err: any) {
-      alert(err.message || 'Failed to create recurring expense');
+      const msg = err.message || 'Failed to create recurring expense';
+      setFormError(msg);
+      if (showToast) showToast(msg, 'error');
     } finally {
       setIsCreatingRec(false);
+    }
+  };
+
+  const handleToggleRecurringActive = async (item: RecurringExpenseItem) => {
+    try {
+      await apiExpenses.updateRecurring(item.id, { active: !(item as any).active } as any);
+      if (showToast) showToast('Recurring overhead updated.', 'success');
+      await loadData();
+    } catch (err: any) {
+      if (showToast) showToast(err.message || 'Failed to update recurring overhead', 'error');
     }
   };
 
@@ -232,33 +261,37 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
   const salary = details.salary || { total_poisha: 0 };
   const internet = details.internet || details.utilities || { total_poisha: 0 };
 
+  const fixedPostedTaka = ((rent.total_poisha || 0) + (salary.total_poisha || 0) + (internet.total_poisha || 0)) / 100;
+  const recurringMonthlyTaka = ((recurring as any)?.monthly_total_taka) ?? ((recurring?.monthly_total || 0) / 100);
+  const fixedCostMonthly = recurringMonthlyTaka > 0 ? recurringMonthlyTaka : fixedPostedTaka;
+
   const metaSyncDate = summary?.sync_status?.meta_last_synced_at || '—';
   const waLastDate = summary?.sync_status?.whatsapp_last_entry_at || '—';
   const totalOperatingPoisha = summary?.total_operating_expenses_poisha || 0;
   const dateRangeStr = formatDateRange(summary?.from_date, summary?.to_date);
 
   // Determine current user display name for manual attribution
-  const currentUserName = currentUser?.name || 'Tamim Hossain';
+  const currentUserName = currentUser?.name || 'Store owner';
 
   return (
-    <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-12 font-sans antialiased text-[#111827]">
+    <div className="flex flex-col gap-6 w-full pb-12 font-sans antialiased text-[#111827]">
       {/* View Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 gap-4 border-b border-[#E5EAE7]">
         <div className="flex flex-col">
           <h1 className="text-2xl font-bold tracking-tight text-[#111827]">Expenses</h1>
           <p className="text-xs text-[#6B7280] mt-1 font-normal">
-            ৳{formatNumber(totalOperatingPoisha / 100)} for {dateRangeStr} · Meta synced {metaSyncDate} · last WhatsApp entry {waLastDate}
+            {sym}{formatNumber(totalOperatingPoisha / 100)} for {dateRangeStr} · Meta synced {metaSyncDate} · last WhatsApp entry {waLastDate}
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
           {/* Segmented Period Toggle */}
-          <div className="inline-flex items-center p-1 rounded-xl bg-white border border-[#E5EAE7] shadow-2xs gap-0.5">
+          <div className="inline-flex items-center p-1 rounded-xl bg-white border border-[#E5EAE7] shadow-sm gap-0.5">
             <button
               onClick={() => setPeriod('this_month')}
               className={`px-3.5 py-1.5 rounded-lg text-sm transition ${
                 period === 'this_month'
-                  ? 'bg-[#025033] text-white font-medium shadow-xs'
+                  ? 'bg-[#025033] text-white font-medium shadow-sm'
                   : 'text-[#374151] hover:text-[#111827] font-medium'
               }`}
             >
@@ -268,7 +301,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
               onClick={() => setPeriod('quarter')}
               className={`px-3.5 py-1.5 rounded-lg text-sm transition ${
                 period === 'quarter'
-                  ? 'bg-[#025033] text-white font-medium shadow-xs'
+                  ? 'bg-[#025033] text-white font-medium shadow-sm'
                   : 'text-[#374151] hover:text-[#111827] font-medium'
               }`}
             >
@@ -278,7 +311,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
               onClick={() => setPeriod('year')}
               className={`px-3.5 py-1.5 rounded-lg text-sm transition ${
                 period === 'year'
-                  ? 'bg-[#025033] text-white font-medium shadow-xs'
+                  ? 'bg-[#025033] text-white font-medium shadow-sm'
                   : 'text-[#374151] hover:text-[#111827] font-medium'
               }`}
             >
@@ -288,13 +321,13 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
 
           <button
             onClick={() => setRecurringModalOpen(true)}
-            className="bg-white hover:bg-[#F9FAFB] border border-[#E5EAE7] text-[#111827] text-sm font-semibold px-4 py-2 rounded-xl shadow-2xs transition"
+            className="bg-white hover:bg-[#F9FAFB] border border-[#E5EAE7] text-[#111827] text-sm font-semibold px-4 py-2 rounded-xl shadow-sm transition"
           >
             Expense heads
           </button>
           <button
             onClick={scrollToForm}
-            className="bg-[#025033] hover:bg-[#033F28] text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-2xs transition"
+            className="bg-[#025033] hover:bg-[#033F28] text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-sm transition"
           >
             Add expense
           </button>
@@ -306,16 +339,18 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
         {/* Left Column (68% width on desktop) */}
         <div className="lg:col-span-8 flex flex-col gap-6">
           {/* Card 1: Expense heads this month */}
-          <div className="bg-white border border-[#E5EAE7] rounded-2xl p-5 shadow-2xs flex flex-col gap-4">
+          <div className="bg-white border border-[#E5EAE7] rounded-2xl p-5 shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#F3F4F6]">
               <div className="flex flex-col">
-                <span className="text-sm font-semibold text-[#111827]">Expense heads this month</span>
+                <span className="text-sm font-semibold text-[#111827]">
+                  Expense heads {period === 'this_month' ? 'this month' : period === 'quarter' ? 'this quarter' : 'this year'}
+                </span>
                 <span className="text-xs text-[#6B7280] mt-0.5">
                   {dateRangeStr} · everything below sits between gross profit and net profit
                 </span>
               </div>
               <span className="text-lg font-bold text-[#111827]">
-                ৳{formatNumber(totalOperatingPoisha / 100)}
+                {sym}{formatNumber(totalOperatingPoisha / 100)}
               </span>
             </div>
 
@@ -331,10 +366,10 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                 </div>
                 <div className="my-1">
                   <div className="text-lg font-black text-[#025033] tracking-tight">
-                    ৳{formatNumber(period === 'this_month' ? fixedCostMonthly : period === 'quarter' ? fixedCostMonthly * 3 : fixedCostMonthly * 12)}
+                    {sym}{formatNumber(period === 'this_month' ? fixedCostMonthly : period === 'quarter' ? fixedCostMonthly * 3 : fixedCostMonthly * 12)}
                   </div>
                   <div className="text-[11px] font-bold text-[#3A8067]">
-                    ৳{formatNumber(fixedCostMonthly / 30)} / day (৳{formatNumber(fixedCostMonthly)} / mo)
+                    {sym}{formatNumber(fixedCostMonthly / 30)} / day ({sym}{formatNumber(fixedCostMonthly)} / mo)
                   </div>
                 </div>
                 <span className="text-[10px] text-[#3A8067] leading-tight border-t border-[#CAE4D8] pt-1.5">
@@ -350,23 +385,23 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                 </div>
                 <div className="my-1">
                   <div className="text-lg font-black text-[#111827] tracking-tight">
-                    ৳{formatNumber(courier.total_poisha / 100)}
+                    {sym}{formatNumber(courier.total_poisha / 100)}
                   </div>
                   <div className="text-[11px] font-medium text-[#4B5563]">
-                    Delivery: ৳{formatNumber((courier.delivery_poisha ?? 0) / 100)} · Return fees: ৳{formatNumber((courier.returns_poisha ?? 0) / 100)}
+                    Delivery: {sym}{formatNumber((courier.delivery_poisha ?? 0) / 100)} · Return fees: {sym}{formatNumber((courier.returns_poisha ?? 0) / 100)}
                   </div>
                 </div>
                 <span className="text-[10px] text-[#6B7280] leading-tight border-t border-[#E5EAE7] pt-1.5">
-                  COD fees: ৳{formatNumber((courier.cod_poisha ?? 0) / 100)} · Reconciled across Pathao &amp; Steadfast
+                  COD fees: {sym}{formatNumber((courier.cod_poisha ?? 0) / 100)} · Reconciled across Pathao &amp; Steadfast
                 </span>
               </div>
 
-              {/* 3. Advertising (Configurable USD to BDT - PDF Requirement 9) */}
+              {/* 3. Advertising (Configurable USD to store currency) */}
               <div className="rounded-xl border border-[#E5EAE7] bg-[#FAFCF9] p-4 flex flex-col justify-between min-h-[110px]">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-[#111827]">Advertising</span>
                   <div className="flex items-center gap-1 text-[10px] font-bold text-[#025033]">
-                    <span>$1 = ৳</span>
+                    <span>$1 = {sym}</span>
                     <input
                       type="number"
                       step="0.5"
@@ -377,15 +412,15 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                   </div>
                 </div>
                 <div className="my-1">
-                  <div className="text-lg font-black text-[#111827] tracking-tight">
-                    ৳{formatNumber(advertising.total_poisha > 0 ? (advertising.total_poisha / 100) : (advertising.orig_amount ? advertising.orig_amount * customFxRate : 0))}
+                  <div className="text-lg font-black text-[#111827] tracking-tight tabular-nums">
+                    {sym}{formatNumber(advertising.total_poisha > 0 ? (advertising.total_poisha / 100) : (advertising.orig_amount ? (advertising.orig_amount / 100) * customFxRate : 0))}
                   </div>
-                  <div className="text-[11px] font-bold text-[#025033]">
-                    ${((advertising.total_poisha / 100) / customFxRate).toFixed(2)} USD
+                  <div className="text-[11px] font-bold text-[#025033] tabular-nums">
+                    ${((advertising.total_poisha > 0 ? advertising.total_poisha / 100 : (advertising.orig_amount ? advertising.orig_amount / 100 * customFxRate : 0)) / customFxRate).toFixed(2)} USD
                   </div>
                 </div>
                 <span className="text-[10px] text-[#6B7280] leading-tight border-t border-[#E5EAE7] pt-1.5">
-                  Auto-pulled from ad account converted at ৳{customFxRate}/$
+                  Auto-pulled from ad account converted at {sym}{customFxRate}/$ ({currency})
                 </span>
               </div>
 
@@ -394,7 +429,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                 <span className="text-xs font-bold text-[#111827]">Packaging spend</span>
                 <div className="my-1">
                   <div className="text-lg font-black text-[#111827] tracking-tight">
-                    ৳{formatNumber(packaging.total_poisha / 100)}
+                    {sym}{formatNumber(packaging.total_poisha / 100)}
                   </div>
                   <div className="text-[11px] text-[#6B7280]">
                     Poly bags, custom boxes &amp; tape
@@ -410,7 +445,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                 <span className="text-xs font-bold text-[#111827]">Rent</span>
                 <div className="my-1">
                   <div className="text-lg font-black text-[#111827] tracking-tight">
-                    ৳{formatNumber(rent.total_poisha / 100)}
+                    {sym}{formatNumber(rent.total_poisha / 100)}
                   </div>
                   <div className="text-[11px] text-[#6B7280]">
                     {rent.subtext || (rent.total_poisha > 0 ? 'Posted 1 Nov, recurring' : 'Recurring overhead')}
@@ -426,7 +461,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                 <span className="text-xs font-bold text-[#111827]">Salary &amp; Staff</span>
                 <div className="my-1">
                   <div className="text-lg font-black text-[#111827] tracking-tight">
-                    ৳{formatNumber(salary.total_poisha / 100)}
+                    {sym}{formatNumber(salary.total_poisha / 100)}
                   </div>
                   <div className="text-[11px] text-[#6B7280]">
                     {salary.subtext || (salary.total_poisha > 0 ? 'Posted 1 Nov, recurring' : 'Monthly payroll')}
@@ -440,7 +475,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
           </div>
 
           {/* Card 2: Recent entries */}
-          <div className="bg-white border border-[#E5EAE7] rounded-2xl p-5 shadow-2xs flex flex-col gap-4">
+          <div className="bg-white border border-[#E5EAE7] rounded-2xl p-5 shadow-sm flex flex-col gap-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex flex-col">
                 <span className="text-sm font-semibold text-[#111827]">Recent entries</span>
@@ -498,7 +533,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                             </div>
                           </td>
                           <td className="py-3 px-3 text-right font-semibold text-[#111827] whitespace-nowrap">
-                            ৳{formatNumber(row.amount_poisha / 100)}
+                            {sym}{formatNumber(row.amount_poisha / 100)}
                           </td>
                           <td className="py-3 px-3 text-right whitespace-nowrap">
                             {renderSourceBadge(row.source, row.confirmed_by || row.source_label, row.created_by || currentUserName)}
@@ -514,7 +549,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
             {/* Reconciliation Footnote */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pt-3 border-t border-[#F3F4F6] text-xs text-[#6B7280] gap-2">
               <span className="leading-relaxed">
-                Expense total ৳{formatNumber(totalOperatingPoisha / 100)}. The owner withdrawal above is listed for your cash record and is deliberately left out of that total.
+                Expense total {sym}{formatNumber(totalOperatingPoisha / 100)}. The owner withdrawal above is listed for your cash record and is deliberately left out of that total.
               </span>
               <span className="font-normal text-[#6B7280] shrink-0">
                 {filteredEntries.length} of {allEntries.length} entries
@@ -526,7 +561,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
         {/* Right Column (32% width on desktop) */}
         <div className="lg:col-span-4 flex flex-col gap-6">
           {/* Card 1: Recurring expenses */}
-          <div className="bg-white border border-[#E5EAE7] rounded-2xl p-5 shadow-2xs flex flex-col gap-3">
+          <div className="bg-white border border-[#E5EAE7] rounded-2xl p-5 shadow-sm flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <div className="flex flex-col">
                 <span className="text-sm font-semibold text-[#111827]">Recurring expenses</span>
@@ -553,7 +588,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                       <tr key={r.id} className="hover:bg-[#FAFCF9]">
                         <td className="py-2.5 px-2 font-semibold text-[#111827] capitalize">{formatHeadTitle(r.head)}</td>
                         <td className="py-2.5 px-2 text-[#374151]">{formatOrdinalDay(r.posts_on_day)}</td>
-                        <td className="py-2.5 px-2 text-right font-semibold text-[#111827]">৳{formatNumber(r.amount_poisha / 100)}</td>
+                        <td className="py-2.5 px-2 text-right font-semibold text-[#111827]">{sym}{formatNumber(r.amount_poisha / 100)}</td>
                         <td className="py-2.5 px-2 text-right text-[#6B7280]">{formatNextDate(r.next_date)}</td>
                       </tr>
                     ))
@@ -569,8 +604,8 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
             </div>
 
             <div className="flex items-center justify-between pt-2 border-t border-[#F3F4F6] text-xs text-[#6B7280] mt-1 gap-2">
-              <span className="leading-snug">
-                ৳{formatNumber((recurring?.monthly_total_poisha ?? 0) / 100)} a month in total. Change the amount and the new figure applies from the next posting, not backwards.
+              <span className="leading-snug tabular-nums">
+                {sym}{formatNumber(((recurring as any)?.monthly_total_poisha ?? (recurring as any)?.monthly_total ?? 0) / 100)} a month in total. Change the amount and the new figure applies from the next posting, not backwards.
               </span>
               <button
                 onClick={() => setRecurringModalOpen(true)}
@@ -582,7 +617,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
           </div>
 
           {/* Card 2: Owner withdrawals */}
-          <div className="bg-white border border-[#E5EAE7] rounded-2xl p-5 shadow-2xs flex flex-col gap-3">
+          <div className="bg-white border border-[#E5EAE7] rounded-2xl p-5 shadow-sm flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-[#111827]">Owner withdrawals</span>
               <span className="bg-[#FAFCF9] text-[#6B7280] border border-[#E5EAE7] text-[10px] font-medium px-2 py-0.5 rounded-full">
@@ -593,7 +628,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
             <div className="flex items-center justify-between py-1">
               <span className="text-xs text-[#6B7280]">Taken this month</span>
               <span className="text-xl font-bold text-[#111827]">
-                ৳{formatNumber((summary?.owner_withdrawals?.taken_this_month_poisha ?? 0) / 100)}
+                {sym}{formatNumber((summary?.owner_withdrawals?.taken_this_month_poisha ?? 0) / 100)}
               </span>
             </div>
 
@@ -603,14 +638,14 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                 summary.owner_withdrawals.items.map((w) => (
                   <div key={w.id} className="flex items-center justify-between text-[#374151] py-0.5">
                     <span>{formatShortDate(w.date)} · {w.cash_account_name || 'cash'}</span>
-                    <span className="font-semibold text-[#111827]">৳{formatNumber(w.amount_poisha / 100)}</span>
+                    <span className="font-semibold text-[#111827]">{sym}{formatNumber(w.amount_poisha / 100)}</span>
                   </div>
                 ))
               ) : (summary?.owner_withdrawals as any)?.entries && (summary?.owner_withdrawals as any).entries.length > 0 ? (
                 (summary?.owner_withdrawals as any).entries.map((w: any) => (
                   <div key={w.id} className="flex items-center justify-between text-[#374151] py-0.5">
                     <span>{formatShortDate(w.date)} · {w.cash_account_name || 'cash'}</span>
-                    <span className="font-semibold text-[#111827]">৳{formatNumber(w.amount_poisha / 100)}</span>
+                    <span className="font-semibold text-[#111827]">{sym}{formatNumber(w.amount_poisha / 100)}</span>
                   </div>
                 ))
               ) : (
@@ -625,7 +660,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
           </div>
 
           {/* Card 3: Add an expense form */}
-          <div ref={formRef} className="bg-white border border-[#E5EAE7] rounded-2xl p-5 shadow-2xs flex flex-col gap-4">
+          <div ref={formRef} className="bg-white border border-[#E5EAE7] rounded-2xl p-5 shadow-sm flex flex-col gap-4">
             <div className="flex items-center justify-between pb-2 border-b border-[#F3F4F6]">
               <span className="text-sm font-semibold text-[#111827]">Add an expense</span>
               {onNavigate && (
@@ -640,14 +675,16 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
             </div>
 
             {formSuccess && (
-              <div className="p-2.5 rounded-xl bg-[#E6F7EF] border border-[#CAE4D8] text-[#025033] text-xs font-semibold">
-                ✓ {formSuccess}
+              <div className="p-2.5 rounded-xl bg-[#E6F7EF] border border-[#CAE4D8] text-[#025033] text-xs font-semibold flex items-center gap-1.5">
+                <CheckIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{formSuccess}</span>
               </div>
             )}
 
             {formError && (
-              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
-                ✕ {formError}
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-1.5">
+                <CloseIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{formError}</span>
               </div>
             )}
 
@@ -673,9 +710,9 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium text-[#374151]">Amount (৳)</label>
+                  <label className="text-xs font-medium text-[#374151]">Amount ({sym})</label>
                   <input
                     type="number"
                     step="1"
@@ -714,7 +751,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-fit bg-[#025033] hover:bg-[#033F28] text-white font-medium text-xs px-5 py-2 rounded-xl transition shadow-xs disabled:opacity-50"
+                  className="w-fit bg-[#025033] hover:bg-[#033F28] text-white font-medium text-xs px-5 py-2 rounded-xl transition shadow-sm disabled:opacity-50"
                 >
                   {isSubmitting ? 'Posting...' : 'Save entry'}
                 </button>
@@ -730,7 +767,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
 
       {/* Recurring Overhead Modal */}
       {recurringModalOpen && (
-        <div className="fixed inset-0 z-50 bg-[#111827]/40 backdrop-blur-2xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-[#111827]/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl flex flex-col gap-4 border border-[#E5EAE7]">
             <div className="flex items-center justify-between pb-3 border-b border-[#F3F4F6]">
               <div>
@@ -739,9 +776,10 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
               </div>
               <button
                 onClick={() => setRecurringModalOpen(false)}
-                className="text-[#6B7280] hover:text-[#111827] text-sm font-semibold p-1"
+                aria-label="Close modal"
+                className="text-[#6B7280] hover:text-[#111827] p-1"
               >
-                ✕
+                <CloseIcon className="w-4 h-4" />
               </button>
             </div>
 
@@ -759,7 +797,20 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                         Day {item.posts_on_day} of month · Next: {formatNextDate(item.next_date)}
                       </span>
                     </div>
-                    <span className="text-xs font-bold text-[#111827]">৳{formatNumber(item.amount_poisha / 100)}/mo</span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-xs font-bold text-[#111827] tabular-nums">{sym}{formatNumber(item.amount_poisha / 100)}/mo</span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleRecurringActive(item)}
+                        className={`px-2 py-0.5 rounded text-[11px] font-semibold border transition ${
+                          (item as any).active !== false
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                            : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                        }`}
+                      >
+                        {(item as any).active !== false ? 'Active' : 'Paused'}
+                      </button>
+                    </div>
                   </div>
                 ))
               ) : (
@@ -772,7 +823,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
             {/* Add New Recurring Expense Inline */}
             <form onSubmit={handleAddRecurring} className="flex flex-col gap-2.5 pt-3 border-t border-[#F3F4F6]">
               <span className="text-xs font-semibold text-[#111827]">Add new recurring expense</span>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <select
                   value={newRecHead}
                   onChange={(e) => setNewRecHead(e.target.value)}
@@ -786,7 +837,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal }:
                 </select>
                 <input
                   type="number"
-                  placeholder="Amount (৳)"
+                  placeholder={`Amount (${sym})`}
                   value={newRecAmount}
                   onChange={(e) => setNewRecAmount(e.target.value)}
                   className="text-xs px-2.5 py-1.5 border border-[#E5EAE7] rounded-xl bg-white text-[#111827]"
@@ -861,7 +912,7 @@ function renderSourceBadge(source: string, label?: string, actor?: string) {
     );
   }
   // Manual
-  const name = actor || 'Tamim Hossain';
+  const name = actor || 'Store staff';
   return (
     <span className="inline-flex items-center text-[10px] font-normal text-[#374151] bg-[#FAFCF9] border border-[#E5EAE7] px-2.5 py-0.5 rounded-md">
       Manual · {name}

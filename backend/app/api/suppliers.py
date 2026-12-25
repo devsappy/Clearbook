@@ -24,7 +24,7 @@ class SupplierCreateInput(BaseModel):
         return v.strip()
 
 @router.get("")
-async def get_suppliers_list(current: Dict[str, Any] = Depends(get_current_user)):
+def get_suppliers_list(current: Dict[str, Any] = Depends(get_current_user)):
     m_id = current["merchantId"]
     role = current["user"]["role"]
     data = list_suppliers(m_id)
@@ -42,7 +42,7 @@ async def get_suppliers_list(current: Dict[str, Any] = Depends(get_current_user)
     return data
 
 @router.get("/{supplier_id}/statement")
-async def get_supplier_statement_endpoint(supplier_id: int, current: Dict[str, Any] = Depends(get_current_user)):
+def get_supplier_statement_endpoint(supplier_id: int, current: Dict[str, Any] = Depends(get_current_user)):
     m_id = current["merchantId"]
     role = current["user"]["role"]
     if not can_view_supplier_prices(role):
@@ -50,7 +50,7 @@ async def get_supplier_statement_endpoint(supplier_id: int, current: Dict[str, A
     return get_supplier_statement(m_id, supplier_id)
 
 @router.post("")
-async def create_supplier_endpoint(data: SupplierCreateInput, current: Dict[str, Any] = Depends(get_current_user)):
+def create_supplier_endpoint(data: SupplierCreateInput, current: Dict[str, Any] = Depends(get_current_user)):
     m_id = current["merchantId"]
     sup_id = create_supplier(m_id, data.model_dump())
     return {"id": sup_id, "status": "created"}

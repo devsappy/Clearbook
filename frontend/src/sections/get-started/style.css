@@ -1,0 +1,28 @@
+@font-face{font-family:NotionInter;src:url('https://assets.21st.dev/42nd/studio/3210213a7643bef8cc1ef4ba75064689b4acae0e7df9daff045a85a023aeef71/fonts/NotionInter-Regular.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:NotionInter;src:url('https://assets.21st.dev/42nd/studio/3210213a7643bef8cc1ef4ba75064689b4acae0e7df9daff045a85a023aeef71/fonts/NotionInter-Medium.woff2') format('woff2');font-weight:500;font-display:swap}
+@font-face{font-family:NotionInter;src:url('https://assets.21st.dev/42nd/studio/3210213a7643bef8cc1ef4ba75064689b4acae0e7df9daff045a85a023aeef71/fonts/NotionInter-Bold.woff2') format('woff2');font-weight:700;font-display:swap}
+
+.get-started-root {
+  isolation: isolate;
+}
+
+:where(.get-started-root) :where(ol, ul) { list-style: revert; margin: revert; padding: revert; }
+:where(.get-started-root) :where(img, svg) { max-width: revert; }
+:where(.get-started-root) :where(h1, h2, h3, h4, h5, h6, p) { margin: revert; font-size: revert; font-weight: revert; }
+
+@scope (.get-started-root) {
+  *{box-sizing:border-box}
+  :scope{margin:0;background:#fff;color:rgba(0,0,0,.9);font-family:NotionInter,Inter,-apple-system,system-ui,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;line-height:24px}
+  .get-started{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:64px 32px;background:#f6f5f4;text-align:center}
+  .get-started h2{margin:0 0 4px;font-size:42px;font-weight:700;line-height:48px;letter-spacing:-1.5px;color:rgba(0,0,0,.95)}
+  .actions{display:flex;align-items:center;justify-content:center;gap:12px}
+  .cta{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;padding:6px 15px;border:1px solid transparent;border-radius:8px;font-size:16px;line-height:24px;font-weight:500;text-decoration:none;transition:background-color .2s cubic-bezier(.42,0,1,1),color .2s cubic-bezier(.42,0,1,1)}
+  .primary{background:#0075de;color:#fff}.primary:hover{background:#005bab}
+  .secondary{background:#fff;color:#097fe8}.secondary:hover{background:#dfdcd9;color:#000}
+  .cta:focus-visible{outline:2px solid #0075de;outline-offset:2px}.cta:focus:not(:focus-visible){outline:0}
+  @media(min-width:840px){.get-started{min-height:min(50vh,560px)}}
+  @media(max-width:599px){.actions{flex-direction:column;align-items:stretch;width:100%}}
+  .cta:hover,.cta:focus-visible{transition-duration:.15s;transition-timing-function:cubic-bezier(0,0,.58,1)}
+  .primary:focus-visible{background:#005bab}
+  .secondary:focus-visible{background:#dfdcd9;color:#000}
+}

@@ -3,6 +3,7 @@ Financial & Operational Reporting engine.
 P&L reads from the double-entry ledger only (Revenue recognised on delivery).
 Profit and cash are computed separately and never added together.
 """
+from datetime import datetime
 from typing import Dict, Any, List, Optional
 from app.db.session import one, all
 from app.domain.accounts import ACCOUNTS, PL_SECTIONS, accounts_in_section
@@ -10,7 +11,7 @@ from app.domain.ledger import balance, balances_by_party
 from app.domain.exceptions import unresolved_totals
 from app.domain.products import cost_at
 from app.lib.dates import today, month_start, add_days
-from app.lib.money import format_taka_bn
+from app.lib.money import format_taka_bn, format_money, currency_symbol
 
 def account_totals(merchant_id: int, from_date: str, to_date: str) -> Dict[str, int]:
     rows = all(
@@ -68,15 +69,22 @@ def stock_value(merchant_id: int, as_of: str) -> Dict[str, Any]:
         "FROM products p WHERE p.merchant_id = ?",
         as_of, merchant_id
     )
-    # Single-roundtrip price prefetch (compatible with both PostgreSQL and SQLite)
+    # Single-roundtrip price prefetch (exact match for cost_at semantics: latest <= as_of, else earliest)
     price_rows = all(
-        "SELECT product_id, purchase_price "
+        "SELECT product_id, purchase_price, effective_from "
         "FROM product_price_history "
-        "WHERE merchant_id = ? AND effective_from <= ? "
+        "WHERE merchant_id = ? "
         "ORDER BY product_id, effective_from ASC, id ASC",
-        merchant_id, as_of
+        merchant_id
     )
-    price_by_prod = {pr['product_id']: pr['purchase_price'] for pr in price_rows}
+    price_by_prod: Dict[int, int] = {}
+    earliest_by_prod: Dict[int, int] = {}
+    for pr in price_rows:
+        pid = pr['product_id']
+        if pid not in earliest_by_prod:
+            earliest_by_prod[pid] = pr['purchase_price']
+        if str(pr.get('effective_from') or '') <= as_of:
+            price_by_prod[pid] = pr['purchase_price']
 
     on_hand = 0
     in_transit = 0
@@ -88,15 +96,12 @@ def stock_value(merchant_id: int, as_of: str) -> Dict[str, Any]:
         transit = int(r['in_transit'])
         if not qty and not transit:
             continue
-        price = price_by_prod.get(r['id'])
+        pid = r['id']
+        price = price_by_prod[pid] if pid in price_by_prod else earliest_by_prod.get(pid)
         if price is None:
-            c = cost_at(r['id'], as_of)
-            if not c:
-                unvalued_prods += 1
-                unvalued_units += qty + transit
-                continue
-            price = c['purchase_price']
-            price_by_prod[r['id']] = price
+            unvalued_prods += 1
+            unvalued_units += qty + transit
+            continue
 
         on_hand += qty * price
         in_transit += transit * price
@@ -452,6 +457,39 @@ def cash_flow_statement(merchant_id: int, from_date: str, to_date: str) -> Dict[
             else:
                 outflow_buckets['other_expense'] += abs_amt
 
+    # Deduct opening-balance and delivery-leg entries within the window from operating inflows
+    open_lines = all(
+        """
+        SELECT COALESCE(SUM(l.amount), 0) AS s
+        FROM journal_lines l
+        JOIN journals j ON j.id = l.journal_id
+        WHERE l.merchant_id = ? AND l.account = 'cash'
+          AND j.kind IN ('opening_balance', 'opening')
+          AND l.entry_date >= ? AND l.entry_date <= ?
+        """,
+        merchant_id, from_date, to_date
+    )
+    open_in_period = int(open_lines[0]['s']) if open_lines else 0
+
+    delivery_lines = all(
+        """
+        SELECT COALESCE(SUM(l.amount), 0) AS s
+        FROM journal_lines l
+        JOIN journals j ON j.id = l.journal_id
+        WHERE l.merchant_id = ? AND l.account = 'cash'
+          AND j.kind = 'delivery'
+          AND l.entry_date >= ? AND l.entry_date <= ?
+        """,
+        merchant_id, from_date, to_date
+    )
+    delivery_in_period = int(delivery_lines[0]['s']) if delivery_lines else 0
+
+    deduct_from_inflows = open_in_period + delivery_in_period
+    if open_in_period > 0:
+        opening_poisha += open_in_period
+    if deduct_from_inflows > 0 and inflow_buckets['other_inflow'] > 0:
+        inflow_buckets['other_inflow'] = max(0, inflow_buckets['other_inflow'] - deduct_from_inflows)
+
     total_in = sum(inflow_buckets.values())
     total_out = sum(outflow_buckets.values())
     net_change = total_in - total_out
@@ -500,6 +538,338 @@ def cash_flow_statement(merchant_id: int, from_date: str, to_date: str) -> Dict[
         'closing_cash_poisha': closing_poisha,
         'closing_cash_taka': closing_poisha / 100.0,
         'accounts_breakdown': acct_breakdown
+    }
+
+
+def analytics_bento(merchant_id: int, from_date: str, to_date: str, currency: str = "USD") -> Dict[str, Any]:
+    """
+    Computes live 4-card Analytics Bento telemetry strictly from merchant orders and products:
+    1) Revenue curve & average order value
+    2) Hourly order activity (Online / Web vs POS & Chat) across current and prior 7-day weeks
+    3) Product / category treemap across Weekly / Monthly / Yearly windows + channel breakdown
+    4) 12-month seasonality radar across current and prior calendar year
+    """
+    from datetime import timedelta
+
+    def _dt(s: str) -> datetime:
+        return datetime.strptime(s[:10], "%Y-%m-%d")
+
+    def _pct_str(cur_v: int, prev_v: int) -> str:
+        if prev_v > 0:
+            pct = ((cur_v - prev_v) / prev_v) * 100.0
+            return f"{pct:.1f}%"
+        return "100.0%" if cur_v > 0 else "0.0%"
+
+    d_from = _dt(from_date)
+    d_to = _dt(to_date)
+    if d_to < d_from:
+        d_from, d_to = d_to, d_from
+    span_days = max(1, (d_to - d_from).days + 1)
+    prev_to = add_days(from_date, -1)
+    prev_from = add_days(from_date, -span_days)
+
+    # 1. Revenue trend & period delta
+    rev_rows = all(
+        "SELECT COALESCE(delivered_date, order_date) AS d, COALESCE(total, 0) AS total "
+        "FROM orders WHERE merchant_id = ? AND status = 'delivered' AND is_duplicate = FALSE "
+        "AND COALESCE(delivered_date, order_date) >= ? AND COALESCE(delivered_date, order_date) <= ?",
+        merchant_id, prev_from, to_date,
+    )
+    by_day: Dict[str, int] = {}
+    cur_rev_minor = 0
+    cur_ord_cnt = 0
+    prev_rev_minor = 0
+    for r in rev_rows:
+        d_str = str(r.get("d") or "")[:10]
+        amt = int(r.get("total") or 0)
+        if d_str >= from_date:
+            cur_rev_minor += amt
+            cur_ord_cnt += 1
+            by_day[d_str] = by_day.get(d_str, 0) + amt
+        else:
+            prev_rev_minor += amt
+
+    all_days = [(d_from + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(span_days)]
+    if len(all_days) == 1:
+        single_day = all_days[0]
+        series = [
+            {"label": prev_to, "value": round(prev_rev_minor / 100)},
+            {"label": datetime.strptime(single_day, "%Y-%m-%d").strftime("%b %d"), "value": round(by_day.get(single_day, 0) / 100)},
+        ]
+    elif len(all_days) <= 45:
+        series = [
+            {
+                "label": datetime.strptime(d_s, "%Y-%m-%d").strftime("%b %d"),
+                "value": round(by_day.get(d_s, 0) / 100),
+            }
+            for d_s in all_days
+        ]
+    else:
+        bucket_size = max(1, (len(all_days) + 29) // 30)
+        series = []
+        for idx in range(0, len(all_days), bucket_size):
+            chunk = all_days[idx: idx + bucket_size]
+            val = sum(by_day.get(d_s, 0) for d_s in chunk)
+            lbl = datetime.strptime(chunk[-1], "%Y-%m-%d").strftime("%b %d")
+            series.append({"label": lbl, "value": round(val / 100)})
+
+    avg_order_major = round((cur_rev_minor / cur_ord_cnt) / 100) if cur_ord_cnt > 0 else 0
+
+    # 2. Hourly order activity across last 3 rolling 7-day weeks
+    w0_start = add_days(to_date, -6)
+    w1_start = add_days(to_date, -13)
+    w2_start = add_days(to_date, -20)
+    act_rows = all(
+        "SELECT order_date, placed_at, created_at, COALESCE(source, 'manual') AS source, COALESCE(external_id, '') AS external_id "
+        "FROM orders WHERE merchant_id = ? AND is_duplicate = FALSE "
+        "AND order_date >= ? AND order_date <= ?",
+        merchant_id, w2_start, to_date,
+    )
+    desktop_weeks = [[0] * 24 for _ in range(3)]
+    mobile_weeks = [[0] * 24 for _ in range(3)]
+    for r in act_rows:
+        od = str(r.get("order_date") or "")[:10]
+        if od >= w0_start:
+            w_idx = 0
+        elif od >= w1_start:
+            w_idx = 1
+        elif od >= w2_start:
+            w_idx = 2
+        else:
+            continue
+        ts = str(r.get("placed_at") or r.get("created_at") or "")
+        hh = 12
+        if len(ts) >= 13 and ts[10] in ("T", " ") and ts[11:13].isdigit():
+            hh = min(23, max(0, int(ts[11:13])))
+        src = str(r.get("source") or "").lower()
+        ext_id = str(r.get("external_id") or "")
+        if ext_id.startswith("POS-") or src in ("pos", "whatsapp", "whatsapp_confirmed"):
+            mobile_weeks[w_idx][hh] += 1
+        else:
+            desktop_weeks[w_idx][hh] += 1
+
+    desktop_series = [w + [w[0]] for w in desktop_weeks]
+    mobile_series = [w + [w[0]] for w in mobile_weeks]
+    cur_week_orders = sum(desktop_weeks[0]) + sum(mobile_weeks[0])
+    prev_week_orders = sum(desktop_weeks[1]) + sum(mobile_weeks[1])
+
+    # 3. Categories / Products treemap & channel breakdown across Weekly / Monthly / Yearly
+    m_start = add_days(to_date, -29)
+    y_start = add_days(to_date, -364)
+    w_prev = add_days(w0_start, -7)
+    m_prev = add_days(m_start, -30)
+    y_prev = add_days(y_start, -365)
+
+    item_rows = all(
+        "SELECT o.id AS order_id, COALESCE(o.delivered_date, o.order_date) AS d, "
+        "  COALESCE(o.source, 'manual') AS source, COALESCE(o.external_id, '') AS external_id, "
+        "  COALESCE(NULLIF(TRIM(o.courier), ''), COALESCE(NULLIF(TRIM(o.source), ''), 'Direct')) AS channel, "
+        "  i.product_id, p.name AS product_name, COALESCE(i.line_total, 0) AS line_total "
+        "FROM orders o JOIN order_items i ON i.order_id = o.id JOIN products p ON p.id = i.product_id "
+        "WHERE o.merchant_id = ? AND o.status = 'delivered' AND o.is_duplicate = FALSE "
+        "  AND COALESCE(o.delivered_date, o.order_date) >= ? AND COALESCE(o.delivered_date, o.order_date) <= ?",
+        merchant_id, y_prev, to_date,
+    )
+
+    def _group_for_source(src: str, ext_id: str = "") -> str:
+        s_low = (src or "").lower()
+        if ext_id.startswith("POS-") or "pos" in s_low:
+            return "pos"
+        if "whatsapp" in s_low:
+            return "chat"
+        if s_low in ("shopify", "custom_website", "woocommerce", "laravel", "daraz", "store_api"):
+            return "online"
+        if "courier" in s_low:
+            return "courier"
+        return "direct"
+
+    period_totals = {"w": 0, "w_prev": 0, "m": 0, "m_prev": 0, "y": 0, "y_prev": 0}
+    prod_map: Dict[int, Dict[str, Any]] = {}
+    channel_map: Dict[str, List[int]] = {}
+
+    for ir in item_rows:
+        d_s = str(ir.get("d") or "")[:10]
+        amt = int(ir.get("line_total") or 0)
+        if amt <= 0:
+            continue
+        pid = int(ir["product_id"])
+        grp = _group_for_source(str(ir.get("source") or ""), str(ir.get("external_id") or ""))
+        prod_slot = prod_map.setdefault(
+            pid,
+            {"name": str(ir.get("product_name") or f"SKU #{pid}"), "group": grp, "vals": [0, 0, 0]},
+        )
+        ch_raw = str(ir.get("channel") or "Direct")
+        ch_name = ch_raw.replace("_", " ").strip().title()
+        ch_slot = channel_map.setdefault(ch_name, [0, 0, 0])
+
+        if d_s >= w0_start:
+            period_totals["w"] += amt
+            prod_slot["vals"][0] += amt
+            ch_slot[0] += amt
+        elif d_s >= w_prev:
+            period_totals["w_prev"] += amt
+
+        if d_s >= m_start:
+            period_totals["m"] += amt
+            prod_slot["vals"][1] += amt
+            ch_slot[1] += amt
+        elif d_s >= m_prev:
+            period_totals["m_prev"] += amt
+
+        if d_s >= y_start:
+            period_totals["y"] += amt
+            prod_slot["vals"][2] += amt
+            ch_slot[2] += amt
+        elif d_s >= y_prev:
+            period_totals["y_prev"] += amt
+
+    top_products = sorted(
+        prod_map.values(),
+        key=lambda p: (p["vals"][2], p["vals"][1], p["vals"][0]),
+        reverse=True,
+    )[:11]
+    category_items = [
+        {"name": p["name"], "group": p["group"], "values": [round(v / 100) for v in p["vals"]]}
+        for p in top_products
+    ]
+    top_channels = sorted(channel_map.items(), key=lambda kv: kv[1][2], reverse=True)[:3]
+    channel_rows = [
+        {
+            "label": name,
+            "values": [format_money(vals[i], currency, show_decimals=False) for i in range(3)],
+        }
+        for name, vals in top_channels
+    ]
+
+    # 4. 12-month seasonality radar across current & prior year
+    cur_yr = int(to_date[:4])
+    prev_yr = cur_yr - 1
+    yr_rows = all(
+        "SELECT COALESCE(delivered_date, order_date) AS d, COALESCE(total, 0) AS total, "
+        "  COALESCE(NULLIF(TRIM(courier), ''), COALESCE(NULLIF(TRIM(source), ''), 'Direct')) AS channel "
+        "FROM orders WHERE merchant_id = ? AND status = 'delivered' AND is_duplicate = FALSE "
+        "  AND COALESCE(delivered_date, order_date) >= ? AND COALESCE(delivered_date, order_date) <= ?",
+        merchant_id, f"{prev_yr}-01-01", f"{cur_yr}-12-31",
+    )
+
+    yr_buckets: Dict[int, Dict[str, Any]] = {
+        cur_yr: {"months": [0] * 12, "count": 0, "total": 0, "channels": {}},
+        prev_yr: {"months": [0] * 12, "count": 0, "total": 0, "channels": {}},
+    }
+    for yr_r in yr_rows:
+        d_s = str(yr_r.get("d") or "")[:10]
+        if len(d_s) < 7 or not d_s[:4].isdigit() or not d_s[5:7].isdigit():
+            continue
+        y_num = int(d_s[:4])
+        m_num = int(d_s[5:7])
+        if y_num not in yr_buckets or not (1 <= m_num <= 12):
+            continue
+        amt = int(yr_r.get("total") or 0)
+        b = yr_buckets[y_num]
+        b["months"][m_num - 1] += amt
+        b["total"] += amt
+        b["count"] += 1
+        ch = str(yr_r.get("channel") or "Direct").replace("_", " ").strip().title()
+        b["channels"][ch] = b["channels"].get(ch, 0) + 1
+
+    years_payload = []
+    for y_num in (cur_yr, prev_yr):
+        b = yr_buckets[y_num]
+        other_b = yr_buckets.get(y_num - 1, {"total": 0, "count": 0})
+        months_major = [round(v / 100) for v in b["months"]]
+        active_m = sum(1 for v in b["months"] if v > 0) or (int(to_date[5:7]) if y_num == cur_yr else 12)
+        monthly_avg_minor = int(round(b["total"] / max(1, active_m)))
+        prev_active_m = sum(1 for v in yr_buckets.get(y_num - 1, {"months": []})["months"] if v > 0) or 12
+        prev_avg_minor = int(round(other_b["total"] / max(1, prev_active_m)))
+        top_yr_ch = sorted(b["channels"].items(), key=lambda kv: kv[1], reverse=True)[:3]
+        years_payload.append({
+            "label": str(y_num),
+            "values": months_major,
+            "stats": [
+                {
+                    "label": "Monthly avg",
+                    "value": round(monthly_avg_minor / 100),
+                    "delta": _pct_str(monthly_avg_minor, prev_avg_minor),
+                    "note": f"{b['count']:,} orders",
+                },
+                {
+                    "label": "Year total",
+                    "value": round(b["total"] / 100),
+                    "delta": _pct_str(b["total"], other_b["total"]),
+                    "note": f"{b['count']:,} delivered",
+                },
+            ],
+            "rows": [
+                {"label": ch_name, "value": f"{cnt:,} orders"}
+                for ch_name, cnt in top_yr_ch
+            ],
+        })
+
+    return {
+        "currency": currency,
+        "currency_symbol": currency_symbol(currency),
+        "revenue": {
+            "label": "Revenue",
+            "value": round(cur_rev_minor / 100),
+            "delta": _pct_str(cur_rev_minor, prev_rev_minor),
+            "avg_order": avg_order_major,
+            "caption": "Selected period" if from_date != add_days(to_date, -30) else "Last 30 days",
+            "series": series,
+        },
+        "sessions": {
+            "label": "Order activity",
+            "value": cur_week_orders,
+            "delta": _pct_str(cur_week_orders, prev_week_orders),
+            "note": "By hour, last 3 weeks",
+            "desktop": desktop_series,
+            "mobile": mobile_series,
+            "labels": {
+                "desktop": "Online / Web",
+                "mobile": "POS & Chat",
+                "prior": "Prior weeks",
+                "current": "this week",
+            },
+        },
+        "categories": {
+            "title": "Sales by category",
+            "groups": [
+                {"id": "online", "name": "Online Store", "color": "#7CFF5B", "ink": "dark"},
+                {"id": "pos", "name": "POS Retail", "color": "#8B3DFF", "ink": "light"},
+                {"id": "courier", "name": "Courier COD", "color": "#FFB800", "ink": "dark"},
+                {"id": "chat", "name": "WhatsApp", "color": "#FF5A1F", "ink": "dark"},
+                {"id": "direct", "name": "Direct", "color": "#94A3B8", "ink": "dark"},
+            ],
+            "periods": [
+                {
+                    "label": "Weekly",
+                    "total": round(period_totals["w"] / 100),
+                    "delta": _pct_str(period_totals["w"], period_totals["w_prev"]),
+                    "compare": f"vs {format_money(period_totals['w_prev'], currency, show_decimals=False)} last week",
+                },
+                {
+                    "label": "Monthly",
+                    "total": round(period_totals["m"] / 100),
+                    "delta": _pct_str(period_totals["m"], period_totals["m_prev"]),
+                    "compare": f"vs {format_money(period_totals['m_prev'], currency, show_decimals=False)} last month",
+                },
+                {
+                    "label": "Yearly",
+                    "total": round(period_totals["y"] / 100),
+                    "delta": _pct_str(period_totals["y"], period_totals["y_prev"]),
+                    "compare": f"vs {format_money(period_totals['y_prev'], currency, show_decimals=False)} last year",
+                },
+            ],
+            "items": category_items,
+            "table": {
+                "columns": ["Channel", "Weekly", "Monthly", "Yearly"],
+                "rows": channel_rows,
+            } if channel_rows else None,
+        },
+        "seasonality": {
+            "title": "Seasonality",
+            "axis": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+            "years": years_payload,
+        },
     }
 
 

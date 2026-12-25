@@ -2,22 +2,34 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Product, DatedCostPrice, BulkPricePreviewRow } from '@/types';
-import { formatTaka, apiProducts, api } from '@/lib/api';
+import { apiProducts, api } from '@/lib/api';
+import { useCurrency } from '@/lib/currencyContext';
+import { getSourceTag } from '@/lib/sourceTags';
+import { CheckIcon, CloseIcon } from './icons';
 
 interface ProductsViewProps {
   products?: Product[];
   onRefresh: () => void;
   onOpenPurchaseModal?: () => void;
+  onViewOrder?: (orderSearch: string) => void;
   userRole?: string;
+  showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
 export function ProductsView({
   products = [],
   onRefresh,
   onOpenPurchaseModal,
+  onViewOrder,
+  userRole,
+  showToast,
 }: ProductsViewProps) {
+  const { symbol, formatMoney } = useCurrency();
+  const sym = symbol.trim();
+  const canViewCosts = !userRole || userRole === 'owner' || userRole === 'agency_owner' || userRole === 'super_admin' || userRole === 'admin';
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMissingOnly, setFilterMissingOnly] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState<string>('all');
 
   // Cost Price History Popover State
   const [historyPopoverProduct, setHistoryPopoverProduct] = useState<Product | null>(null);
@@ -115,24 +127,34 @@ export function ProductsView({
         } else if (bulkModalType === 'selling') {
           await api.patch(`/api/products/${id}/price`, { selling_price: val });
         } else if (bulkModalType === 'stock') {
-          await api.post(`/api/products/${id}/stock`, { qty: Math.round(val), reason: 'Bulk stock update' });
+          await apiProducts.adjustStockCount(id, Math.round(val), 'Counting mistake');
         }
       }
       setBulkModalType(null);
       setBulkInputValue('');
       clearSelection();
+      if (showToast) showToast(`Updated ${ids.length} product(s).`, 'success');
       onRefresh();
     } catch (err: any) {
-      alert(err.message || 'Failed to apply bulk update');
+      if (showToast) showToast(err.message || 'Failed to apply bulk update', 'error');
     } finally {
       setIsExecutingBulk(false);
     }
   };
 
+  // Sync stock adjustment product selector if products load asynchronously
+  useEffect(() => {
+    if (products.length > 0 && (adjProductId === '' || !products.some((p) => p.id === Number(adjProductId)))) {
+      setAdjProductId(products[0].id);
+      setAdjCounted(products[0].stock_qty ?? 0);
+    }
+  }, [products, adjProductId]);
+
   // Calculate missing cost prices and unvalued inventory
   const unpricedProducts = useMemo(() => {
+    if (!canViewCosts) return [];
     return products.filter((p) => p.cost_price === undefined || p.cost_price === null || p.cost_price <= 0);
-  }, [products]);
+  }, [products, canViewCosts]);
 
   const missingCostCount = unpricedProducts.length;
   // Dynamic calculation of unvalued units from stock
@@ -141,8 +163,9 @@ export function ProductsView({
 
   // Total stock at cost
   const totalStockAtCostPoisha = useMemo(() => {
+    if (!canViewCosts) return 0;
     return products.reduce((sum, p) => sum + ((p.cost_price || 0) * (p.stock_qty || 0)), 0);
-  }, [products]);
+  }, [products, canViewCosts]);
 
   // Load Price History when product selected
   useEffect(() => {
@@ -153,29 +176,29 @@ export function ProductsView({
         .then((res) => {
           setPriceHistory(res.history || []);
         })
-        .catch((err) => {
-          console.error('Failed to load price history', err);
+        .catch((err: any) => {
+          setPriceHistory([]);
+          if (showToast) showToast(err?.message || 'Failed to load price history', 'error');
         })
         .finally(() => {
           setLoadingHistory(false);
         });
     }
-  }, [historyPopoverProduct]);
+  }, [historyPopoverProduct, showToast]);
 
-  // Initialize Bulk Upload preview from live catalog slice or file upload
+  // Initialize Bulk Upload drawer with products that already have real cost prices (never fabricate uncosted SKUs)
   const handleOpenBulkUpload = async () => {
     setBulkDrawerOpen(true);
     setBulkCommitSuccess('');
     try {
-      const sampleRows = products.slice(0, 5).map((p) => ({
-        product_id: p.id,
-        sku: p.sku || `PROD-${p.id}`,
-        purchase_price: p.cost_price
-          ? p.cost_price / 100
-          : p.selling_price
-          ? Math.round((p.selling_price * 0.7) / 100)
-          : 100,
-      }));
+      const sampleRows = products
+        .filter((p) => p.cost_price && p.cost_price > 0)
+        .slice(0, 5)
+        .map((p) => ({
+          product_id: p.id,
+          sku: p.sku || `PROD-${p.id}`,
+          purchase_price: (p.cost_price as number) / 100,
+        }));
       if (sampleRows.length > 0) {
         const preview = await apiProducts.previewBulkPrices(sampleRows);
         setBulkRows(preview.valid || []);
@@ -184,8 +207,8 @@ export function ProductsView({
         setBulkRows([]);
         setBulkSkipped([]);
       }
-    } catch (err) {
-      console.error('Failed to preview bulk prices', err);
+    } catch (err: any) {
+      if (showToast) showToast(err?.message || 'Failed to preview bulk prices', 'error');
     }
   };
 
@@ -216,8 +239,8 @@ export function ProductsView({
         setBulkRows(preview.valid || []);
         setBulkSkipped(preview.skipped || []);
       }
-    } catch (err) {
-      console.error('Failed to parse bulk CSV file', err);
+    } catch (err: any) {
+      if (showToast) showToast(err?.message || 'Failed to parse bulk CSV file', 'error');
     }
   };
 
@@ -238,7 +261,7 @@ export function ProductsView({
       }, 2500);
       onRefresh();
     } catch (err: any) {
-      alert(err.message || 'Failed to commit bulk prices');
+      if (showToast) showToast(err.message || 'Failed to commit bulk prices', 'error');
     } finally {
       setIsCommittingBulk(false);
     }
@@ -266,7 +289,7 @@ export function ProductsView({
       }, 2500);
       onRefresh();
     } catch (err: any) {
-      alert(err.message || 'Failed to post adjustment');
+      if (showToast) showToast(err.message || 'Failed to post adjustment', 'error');
     } finally {
       setIsPostingAdjustment(false);
     }
@@ -292,9 +315,10 @@ export function ProductsView({
       setNewProdSelling('');
       setNewProdCost('');
       setNewProdStock('0');
+      if (showToast) showToast('Product added to catalog.', 'success');
       onRefresh();
     } catch (err: any) {
-      alert(err.message || 'Failed to add product');
+      if (showToast) showToast(err.message || 'Failed to add product', 'error');
     } finally {
       setIsAddingProduct(false);
     }
@@ -306,20 +330,33 @@ export function ProductsView({
 
     setIsSavingSinglePrice(true);
     try {
-      await api.put(`/api/products/${priceModalProduct.id}/price`, {
+      await api.patch(`/api/products/${priceModalProduct.id}/price`, {
         purchase_price: parseFloat(newSinglePrice),
         cost_price: parseFloat(newSinglePrice),
         note: 'Stated purchase price',
       });
       setPriceModalProduct(null);
       setNewSinglePrice('');
+      if (showToast) showToast('Purchase cost updated.', 'success');
       onRefresh();
     } catch (err: any) {
-      alert(err.message || 'Failed to save price');
+      if (showToast) showToast(err.message || 'Failed to save price', 'error');
     } finally {
       setIsSavingSinglePrice(false);
     }
   };
+
+  // Available source filters from current catalog
+  const availableSources = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of products) {
+      const key = (p.source || 'manual').toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, getSourceTag(key, p.origin_couriers).label);
+      }
+    }
+    return Array.from(map.entries());
+  }, [products]);
 
   // Filtered Products list
   const filteredProducts = useMemo(() => {
@@ -327,11 +364,74 @@ export function ProductsView({
       if (filterMissingOnly) {
         if (p.cost_price && p.cost_price > 0) return false;
       }
+      if (sourceFilter !== 'all') {
+        const src = (p.source || 'manual').toLowerCase();
+        if (src !== sourceFilter) return false;
+      }
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
-      return p.name?.toLowerCase().includes(q) || p.sku?.toLowerCase().includes(q);
+      const orderMatch = (p.order_refs || []).some((ref) => ref.label?.toLowerCase().includes(q));
+      return p.name?.toLowerCase().includes(q) || p.sku?.toLowerCase().includes(q) || orderMatch;
     });
-  }, [products, filterMissingOnly, searchQuery]);
+  }, [products, filterMissingOnly, sourceFilter, searchQuery]);
+
+  const renderOriginTags = (items: Product[]) => {
+    const primary = items[0];
+    if (!primary) return null;
+    const couriers = Array.from(new Set(items.flatMap((it) => it.origin_couriers || [])));
+    const sourceTag = getSourceTag(primary.source, couriers);
+
+    const refMap = new Map<number, { id: number; label: string; order_date?: string | null }>();
+    let totalOrders = 0;
+    for (const it of items) {
+      totalOrders = Math.max(totalOrders, it.order_count || 0);
+      for (const ref of it.order_refs || []) {
+        if (!refMap.has(ref.id)) {
+          refMap.set(ref.id, ref);
+        }
+      }
+    }
+    if (items.length === 1) {
+      totalOrders = primary.order_count || refMap.size;
+    } else {
+      totalOrders = Math.max(totalOrders, refMap.size);
+    }
+    const visibleRefs = Array.from(refMap.values()).slice(0, 2);
+    const remaining = Math.max(0, totalOrders - visibleRefs.length);
+
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        <span
+          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${sourceTag.className}`}
+          title={`Source: ${primary.source || 'manual'}`}
+        >
+          {sourceTag.label}
+        </span>
+        {visibleRefs.map((ref) => (
+          <button
+            key={ref.id}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onViewOrder?.(ref.label);
+            }}
+            title={ref.order_date ? `Order ${ref.label} (${ref.order_date}) — click to view` : `Order ${ref.label} — click to view`}
+            className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-slate-100 text-[#025033] border border-slate-200 hover:bg-[#E6F7EF] hover:border-[#CAE4D8] transition whitespace-nowrap"
+          >
+            #{ref.label}
+          </button>
+        ))}
+        {remaining > 0 && (
+          <span
+            className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-50 text-slate-500 border border-slate-200 whitespace-nowrap"
+            title={`${totalOrders} linked orders total`}
+          >
+            +{remaining}
+          </span>
+        )}
+      </div>
+    );
+  };
 
   // Grouped variations (PDF Requirement 6: group variations so sizes/colors count as one product)
   const groupedProducts = useMemo(() => {
@@ -379,13 +479,13 @@ export function ProductsView({
   }, [filteredProducts, groupByVariations]);
 
   return (
-    <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-12 relative">
+    <div className="flex flex-col gap-6 w-full pb-12 relative">
       {/* Header matching Improvements/6.jpeg */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 gap-4 border-b border-slate-200/80">
         <div className="flex flex-col">
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Inventory</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {products.length} products · stock at cost {formatTaka(totalStockAtCostPoisha || 0)}
+            {products.length} products · stock at cost {formatMoney(totalStockAtCostPoisha || 0)}
           </p>
         </div>
 
@@ -393,26 +493,28 @@ export function ProductsView({
           {onOpenPurchaseModal && (
             <button
               onClick={onOpenPurchaseModal}
-              className="border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-2xs transition"
+              className="border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-sm transition"
             >
               + Purchase batch
             </button>
           )}
           <button
             onClick={() => setAdjustmentDrawerOpen(true)}
-            className="border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-2xs transition"
+            className="border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-sm transition"
           >
             Stock count adjustment
           </button>
-          <button
-            onClick={handleOpenBulkUpload}
-            className="border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-2xs transition"
-          >
-            Bulk CSV upload
-          </button>
+          {canViewCosts && (
+            <button
+              onClick={handleOpenBulkUpload}
+              className="border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-sm transition"
+            >
+              Bulk CSV upload
+            </button>
+          )}
           <button
             onClick={() => setAddModalOpen(true)}
-            className="bg-[#062E1F] hover:bg-[#0B3B28] text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-xs transition"
+            className="bg-[#062E1F] hover:bg-[#0B3B28] text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-sm transition"
           >
             + Add product
           </button>
@@ -420,19 +522,19 @@ export function ProductsView({
       </div>
 
       {/* Missing Cost Price Warning Banner matching 6.jpeg */}
-      {missingCostCount > 0 && (
-        <div className="bg-[#FEF2F2] border border-[#FCA5A5] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+      {canViewCosts && missingCostCount > 0 && (
+        <div className="bg-[#FEF2F2] border border-[#FCA5A5] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
           <div className="flex flex-col">
             <span className="text-sm font-bold text-red-900">
               {missingCostCount} products have no cost price
             </span>
             <span className="text-xs text-red-700 mt-0.5 max-w-2xl leading-relaxed">
-              {missingUnits} units of these went out this period, worth {formatTaka(missingSalesWorth)} in sales. Their gross profit is not estimated and not guessed at a percentage — it is held in Needs attention until you enter a real purchase price.
+              {missingUnits} units of these went out this period, worth {formatMoney(missingSalesWorth)} in sales. Their gross profit is not estimated and not guessed at a percentage — it is held in Needs attention until you enter a real purchase price.
             </span>
           </div>
           <button
             onClick={() => setFilterMissingOnly(!filterMissingOnly)}
-            className="bg-white hover:bg-red-50 text-red-800 border border-red-300 font-semibold px-3.5 py-2 rounded-xl text-xs shadow-2xs shrink-0 self-start sm:self-auto transition"
+            className="bg-white hover:bg-red-50 text-red-800 border border-red-300 font-semibold px-3.5 py-2 rounded-xl text-xs shadow-sm shrink-0 self-start sm:self-auto transition"
           >
             {filterMissingOnly ? 'Show all products' : `Add the ${missingCostCount} missing prices`}
           </button>
@@ -457,21 +559,23 @@ export function ProductsView({
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
-            <button
-              onClick={() => {
-                setBulkModalType('cost');
-                setBulkInputValue('');
-              }}
-              className="px-3.5 py-1.5 rounded-xl bg-white text-[#025033] hover:bg-[#E6F7EF] font-bold text-xs shadow-xs transition"
-            >
-              Bulk Cost Price
-            </button>
+            {canViewCosts && (
+              <button
+                onClick={() => {
+                  setBulkModalType('cost');
+                  setBulkInputValue('');
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-white text-[#025033] hover:bg-[#E6F7EF] font-bold text-xs shadow-sm transition"
+              >
+                Bulk Cost Price
+              </button>
+            )}
             <button
               onClick={() => {
                 setBulkModalType('selling');
                 setBulkInputValue('');
               }}
-              className="px-3.5 py-1.5 rounded-xl bg-white text-[#025033] hover:bg-[#E6F7EF] font-bold text-xs shadow-xs transition"
+              className="px-3.5 py-1.5 rounded-xl bg-white text-[#025033] hover:bg-[#E6F7EF] font-bold text-xs shadow-sm transition"
             >
               Change Selling Price
             </button>
@@ -480,7 +584,7 @@ export function ProductsView({
                 setBulkModalType('stock');
                 setBulkInputValue('');
               }}
-              className="px-3.5 py-1.5 rounded-xl bg-white text-[#025033] hover:bg-[#E6F7EF] font-bold text-xs shadow-xs transition"
+              className="px-3.5 py-1.5 rounded-xl bg-white text-[#025033] hover:bg-[#E6F7EF] font-bold text-xs shadow-sm transition"
             >
               Update Stock
             </button>
@@ -495,7 +599,7 @@ export function ProductsView({
       )}
 
       {/* Products SKU Table */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col gap-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
           <div className="flex flex-col">
             <span className="text-sm font-bold text-slate-900">Products</span>
@@ -516,10 +620,24 @@ export function ProductsView({
               <span>Group variations (sizes/colors)</span>
             </label>
 
+            <select
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+              className="text-xs px-3 py-1.5 border border-slate-200 rounded-xl bg-slate-50 text-slate-700 font-semibold focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+              title="Filter products by fetch source"
+            >
+              <option value="all">All sources</option>
+              {availableSources.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+
             <div className="relative w-full sm:w-64">
               <input
                 type="text"
-                placeholder="Search SKU or name..."
+                placeholder="Search SKU, name, or order..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full text-xs px-3 py-1.5 border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
@@ -545,6 +663,7 @@ export function ProductsView({
                 <th className="py-2.5 px-3 w-12">IMAGE</th>
                 <th className="py-2.5 px-3">SKU</th>
                 <th className="py-2.5 px-3">NAME &amp; VARIATIONS</th>
+                <th className="py-2.5 px-3">ORIGIN / ORDERS</th>
                 <th className="py-2.5 px-3 text-right">COST PRICE</th>
                 <th className="py-2.5 px-3 text-right">SELLING PRICE</th>
                 <th className="py-2.5 px-3 text-right">MARGIN</th>
@@ -596,17 +715,20 @@ export function ProductsView({
                             </button>
                           </div>
                         </td>
+                        <td className="py-3 px-3">
+                          {renderOriginTags(group.items)}
+                        </td>
                         <td className="py-3 px-3 text-right font-medium text-slate-800">
                           {group.minCost !== null
                             ? group.minCost === group.maxCost
-                              ? formatTaka(group.minCost)
-                              : `${formatTaka(group.minCost)} – ${formatTaka(group.maxCost || group.minCost)}`
+                              ? formatMoney(group.minCost)
+                              : `${formatMoney(group.minCost)} – ${formatMoney(group.maxCost || group.minCost)}`
                             : 'Unpriced'}
                         </td>
                         <td className="py-3 px-3 text-right font-bold text-slate-900">
                           {group.minSelling === group.maxSelling
-                            ? formatTaka(group.minSelling)
-                            : `from ${formatTaka(group.minSelling)}`}
+                            ? formatMoney(group.minSelling)
+                            : `from ${formatMoney(group.minSelling)}`}
                         </td>
                         <td className="py-3 px-3 text-right text-slate-600 font-semibold">
                           {group.minCost && group.minSelling
@@ -652,11 +774,14 @@ export function ProductsView({
                               <td className="py-2.5 px-3 text-slate-700 pl-4">
                                 ↳ {v.name}
                               </td>
-                              <td className="py-2.5 px-3 text-right text-slate-700">
-                                {hasCost ? formatTaka(v.cost_price) : <span className="text-red-600 font-bold">No cost</span>}
+                              <td className="py-2.5 px-3">
+                                {renderOriginTags([v])}
                               </td>
                               <td className="py-2.5 px-3 text-right text-slate-700">
-                                {formatTaka(v.selling_price)}
+                                {hasCost ? formatMoney(v.cost_price) : <span className="text-red-600 font-bold">No cost</span>}
+                              </td>
+                              <td className="py-2.5 px-3 text-right text-slate-700">
+                                {formatMoney(v.selling_price)}
                               </td>
                               <td className="py-2.5 px-3 text-right text-slate-500">
                                 {hasCost && v.selling_price
@@ -717,33 +842,42 @@ export function ProductsView({
                     <td className="py-3 px-3 font-medium text-slate-900 max-w-xs truncate">
                       {p.name}
                     </td>
-                    <td className="py-3 px-3 text-right whitespace-nowrap">
-                      {hasCost ? (
-                        <span className="font-semibold text-slate-900">{formatTaka(p.cost_price)}</span>
+                    <td className="py-3 px-3">
+                      {renderOriginTags([p])}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      {!canViewCosts ? (
+                        <span className="text-slate-400 font-sans text-xs">Restricted</span>
+                      ) : hasCost ? (
+                        <span className="font-semibold text-slate-900">{formatMoney(p.cost_price)}</span>
                       ) : (
-                        <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FEE2E2] text-[#991B1B]">
+                        <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FEE2E2] text-[#991B1B] font-sans">
                           No cost price
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-right font-medium text-slate-700 whitespace-nowrap">
-                      {formatTaka(p.selling_price)}
+                    <td className="py-3 px-3 text-right font-medium text-slate-700 font-mono tabular-nums whitespace-nowrap">
+                      {formatMoney(p.selling_price)}
                     </td>
-                    <td className="py-3 px-3 text-right whitespace-nowrap">
-                      {marginPct !== null ? (
+                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      {!canViewCosts ? (
+                        <span className="text-slate-400 font-sans text-xs">—</span>
+                      ) : marginPct !== null ? (
                         <span className="font-semibold text-slate-900">{marginPct}%</span>
                       ) : (
-                        <span className="text-red-700 font-medium text-[11px]">not calculated</span>
+                        <span className="text-red-700 font-sans font-medium text-[11px]">not calculated</span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-right font-semibold text-slate-900 whitespace-nowrap">
+                    <td className="py-3 px-3 text-right font-semibold text-slate-900 font-mono tabular-nums whitespace-nowrap">
                       {p.stock_qty || 0}
                     </td>
                     <td className="py-3 px-3 text-right whitespace-nowrap">
-                      {hasCost ? (
+                      {!canViewCosts ? (
+                        <span className="text-slate-400 text-xs">—</span>
+                      ) : hasCost ? (
                         <button
                           onClick={() => setHistoryPopoverProduct(p)}
-                          className="px-2.5 py-1 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs"
+                          className="px-2.5 py-1 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm"
                         >
                           History
                         </button>
@@ -753,7 +887,7 @@ export function ProductsView({
                             setPriceModalProduct(p);
                             setNewSinglePrice('');
                           }}
-                          className="px-2.5 py-1 border border-red-300 rounded-lg text-xs font-bold text-red-800 hover:bg-red-50 transition shadow-2xs"
+                          className="px-2.5 py-1 border border-red-300 rounded-lg text-xs font-bold text-red-800 hover:bg-red-50 transition shadow-sm"
                         >
                           Add price
                         </button>
@@ -779,7 +913,7 @@ export function ProductsView({
 
       {/* Floating Cost Price History Popover matching Improvements/6.jpeg */}
       {historyPopoverProduct && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
             {/* Popover Header */}
             <div className="p-4 bg-[#025033] text-white flex items-center justify-between">
@@ -810,7 +944,7 @@ export function ProductsView({
                     <div className="flex flex-col flex-1 pb-3 border-b border-slate-100">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-slate-900">
-                          {formatTaka(item.purchase_price)}
+                          {formatMoney(item.purchase_price)}
                         </span>
                         {item.is_current && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F7EF] text-[#025033] border border-[#CAE4D8]">
@@ -839,7 +973,7 @@ export function ProductsView({
 
       {/* Side Drawer 1: Bulk CSV Upload Preview matching Improvements/6.jpeg */}
       {bulkDrawerOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex justify-end">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex justify-end">
           <div className="bg-white w-full max-w-lg h-full shadow-2xl p-6 flex flex-col justify-between overflow-y-auto">
             <div className="flex flex-col gap-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -849,7 +983,7 @@ export function ProductsView({
                     Preview — not applied
                   </span>
                 </div>
-                <button onClick={() => setBulkDrawerOpen(false)} className="text-slate-400 hover:text-slate-600 text-sm">✕</button>
+                <button onClick={() => setBulkDrawerOpen(false)} className="text-slate-400 hover:text-slate-600 p-1" aria-label="Close"><CloseIcon className="w-4 h-4" /></button>
               </div>
 
               <div className="flex items-center justify-between gap-2">
@@ -873,8 +1007,9 @@ export function ProductsView({
               </div>
 
               {bulkCommitSuccess && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-xl">
-                  ✓ {bulkCommitSuccess}
+                <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-xl flex items-center gap-1.5">
+                  <CheckIcon className="w-4 h-4 shrink-0" />
+                  <span>{bulkCommitSuccess}</span>
                 </div>
               )}
 
@@ -890,10 +1025,10 @@ export function ProductsView({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {bulkRows.map((r) => (
-                      <tr key={r.sku}>
+                    {bulkRows.map((r, idx) => (
+                      <tr key={r.product_id ?? `${r.sku}-${idx}`}>
                         <td className="py-2.5 px-3 font-semibold text-slate-800">{r.sku}</td>
-                        <td className="py-2.5 px-3 text-right font-bold text-slate-900">৳{r.new_cost_taka}</td>
+                        <td className="py-2.5 px-3 text-right font-bold text-slate-900">{sym}{r.new_cost_taka}</td>
                         <td className="py-2.5 px-3 text-right text-slate-500">{r.effective_date}</td>
                         <td className="py-2.5 px-3 text-right">
                           {renderChangeDeltaBadge(r.change_type, r.change_delta)}
@@ -933,7 +1068,7 @@ export function ProductsView({
                   type="button"
                   disabled={isCommittingBulk || bulkRows.length === 0}
                   onClick={handleApplyBulkPrices}
-                  className="w-1/2 py-2.5 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold shadow-xs disabled:opacity-50"
+                  className="w-1/2 py-2.5 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold shadow-sm disabled:opacity-50"
                 >
                   {isCommittingBulk ? 'Applying...' : `Apply ${bulkRows.length} rows`}
                 </button>
@@ -945,17 +1080,34 @@ export function ProductsView({
 
       {/* Side Drawer 2: Stock Count Adjustment Drawer matching Improvements/6.jpeg */}
       {adjustmentDrawerOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex justify-end">
-          <div className="bg-white w-full max-w-md h-full shadow-2xl p-6 flex flex-col justify-between overflow-y-auto">
+        <div
+          onClick={() => setAdjustmentDrawerOpen(false)}
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex justify-end"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-md h-full shadow-2xl p-6 flex flex-col justify-between overflow-y-auto"
+          >
             <div className="flex flex-col gap-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h3 className="text-base font-bold text-slate-900">Stock count adjustment</h3>
-                <span className="text-[11px] text-slate-400 font-semibold">No prior count</span>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Stock count adjustment</h3>
+                  <span className="text-[11px] text-slate-400 font-semibold">Live inventory reconciliation</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAdjustmentDrawerOpen(false)}
+                  aria-label="Close stock count adjustment drawer"
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"
+                >
+                  <CloseIcon className="w-4 h-4" />
+                </button>
               </div>
 
               {adjSuccess && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-xl">
-                  ✓ {adjSuccess}
+                <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-xl flex items-center gap-1.5">
+                  <CheckIcon className="w-4 h-4 shrink-0" />
+                  <span>{adjSuccess}</span>
                 </div>
               )}
 
@@ -1009,7 +1161,7 @@ export function ProductsView({
                   <div className="flex justify-between pt-1 border-t border-slate-200 font-bold">
                     <span className="text-slate-700">Shrinkage to post:</span>
                     <span className={adjDelta < 0 ? 'text-red-700 font-black' : 'text-slate-900'}>
-                      {adjDelta < 0 ? `${adjDelta} units · -৳${adjShrinkageLoss.toLocaleString()}` : `${adjDelta} units`}
+                      {adjDelta < 0 ? `${adjDelta} units · -${sym}${adjShrinkageLoss.toLocaleString()}` : `${adjDelta} units`}
                     </span>
                   </div>
                 </div>
@@ -1029,18 +1181,27 @@ export function ProductsView({
                   </select>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={isPostingAdjustment}
-                  className="w-full py-2.5 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold shadow-xs transition disabled:opacity-50 mt-2"
-                >
-                  {isPostingAdjustment ? 'Posting...' : 'Post adjustment'}
-                </button>
+                <div className="flex items-center gap-2 mt-2">
+                  <button
+                    type="button"
+                    onClick={() => setAdjustmentDrawerOpen(false)}
+                    className="w-1/3 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isPostingAdjustment || !adjProductId}
+                    className="w-2/3 py-2.5 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold shadow-sm transition disabled:opacity-50"
+                  >
+                    {isPostingAdjustment ? 'Posting...' : 'Post adjustment'}
+                  </button>
+                </div>
               </form>
             </div>
 
             <div className="pt-4 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
-              Shrinkage is costed at ৳{adjUnitCost}, the price in effect today, and lands in the P&amp;L as its own line — never silently inside cost of goods sold.
+              Shrinkage is costed at {sym}{adjUnitCost}, the price in effect today, and lands in the P&amp;L as its own line — never silently inside cost of goods sold.
             </div>
           </div>
         </div>
@@ -1048,11 +1209,11 @@ export function ProductsView({
 
       {/* Add Product Modal */}
       {addModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl flex flex-col gap-4 border border-slate-200">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900">Add inventory product</h3>
-              <button onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-sm">✕</button>
+              <button onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-slate-600 p-1" aria-label="Close"><CloseIcon className="w-4 h-4" /></button>
             </div>
 
             <form onSubmit={handleAddProduct} className="flex flex-col gap-3.5">
@@ -1079,9 +1240,9 @@ export function ProductsView({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-semibold text-slate-700">Selling Price (৳)</label>
+                  <label className="text-xs font-semibold text-slate-700">Selling Price ({sym})</label>
                   <input
                     type="number"
                     placeholder="1450"
@@ -1091,7 +1252,7 @@ export function ProductsView({
                   />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-semibold text-slate-700">Purchase Cost (৳)</label>
+                  <label className="text-xs font-semibold text-slate-700">Purchase Cost ({sym})</label>
                   <input
                     type="number"
                     placeholder="1090"
@@ -1136,11 +1297,11 @@ export function ProductsView({
 
       {/* Quick Add Price Modal (for unpriced row) */}
       {priceModalProduct && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl flex flex-col gap-3.5 border border-slate-200">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="text-sm font-bold text-slate-900">Set purchase price</h3>
-              <button onClick={() => setPriceModalProduct(null)} className="text-slate-400 hover:text-slate-600 text-sm">✕</button>
+              <button onClick={() => setPriceModalProduct(null)} className="text-slate-400 hover:text-slate-600 p-1" aria-label="Close"><CloseIcon className="w-4 h-4" /></button>
             </div>
 
             <div className="text-xs text-slate-600">
@@ -1149,7 +1310,7 @@ export function ProductsView({
 
             <form onSubmit={handleSaveSinglePrice} className="flex flex-col gap-3">
               <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-slate-700">Purchase Price (৳)</label>
+                <label className="text-xs font-semibold text-slate-700">Purchase Price ({sym})</label>
                 <input
                   type="number"
                   required
@@ -1184,7 +1345,7 @@ export function ProductsView({
       )}
       {/* Bulk Action Modal (PDF Requirement 6) */}
       {bulkModalType && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl p-6 border border-slate-200 max-w-sm w-full shadow-2xl flex flex-col gap-4">
             <div>
               <h3 className="text-sm font-bold text-slate-900">
@@ -1202,7 +1363,7 @@ export function ProductsView({
             <form onSubmit={handleBulkExecute} className="flex flex-col gap-3">
               <div className="flex flex-col gap-1">
                 <label className="text-xs font-semibold text-slate-700">
-                  {bulkModalType === 'stock' ? 'New Stock Quantity' : 'New Price (৳)'}
+                  {bulkModalType === 'stock' ? 'New Stock Quantity' : `New Price (${sym})`}
                 </label>
                 <input
                   type="number"
@@ -1228,7 +1389,7 @@ export function ProductsView({
                 <button
                   type="submit"
                   disabled={isExecutingBulk}
-                  className="px-4 py-2 bg-[#025033] hover:bg-[#05572F] text-white rounded-xl text-xs font-bold transition shadow-xs"
+                  className="px-4 py-2 bg-[#025033] hover:bg-[#05572F] text-white rounded-xl text-xs font-bold transition shadow-sm"
                 >
                   {isExecutingBulk ? 'Applying Changes...' : 'Apply to Selected'}
                 </button>

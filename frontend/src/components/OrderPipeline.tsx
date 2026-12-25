@@ -1,77 +1,108 @@
 'use client';
 
 import React from 'react';
+import { ArrowUpRight } from 'lucide-react';
 import { PipelineStage } from '@/types';
-import { ChevronRightIcon } from './icons';
 
 interface OrderPipelineProps {
   pipeline: PipelineStage[];
-  netMarginPct: number;
+  netMarginPct: number | null;
+  onNavigateOrders?: () => void;
 }
 
-export function OrderPipeline({ pipeline, netMarginPct }: OrderPipelineProps) {
+export function OrderPipeline({ pipeline, netMarginPct, onNavigateOrders }: OrderPipelineProps) {
   const stageDots: Record<string, string> = {
-    placed: 'bg-[#3A8067]',
-    in_transit: 'bg-[#05572F]',
-    delivered: 'bg-[#025033]',
-    settled: 'bg-[#CAE4D8]',
-    reconciled: 'bg-[#00432C]',
+    placed: 'bg-slate-400',
+    in_transit: 'bg-sky-500',
+    delivered: 'bg-[var(--fy-600)]',
+    settled: 'bg-teal-500',
+    reconciled: 'bg-[var(--fy-700)]',
+  };
+
+  const unitLabel = (key: string) => {
+    if (key === 'in_transit') return 'parcels';
+    if (key === 'settled') return 'settled';
+    if (key === 'reconciled') return 'clean';
+    return 'orders';
   };
 
   return (
-    <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col gap-4 sm:gap-5">
+    <section
+      aria-label="Order and Profit Pipeline"
+      className="rounded-[20px] bg-card border border-border/60 p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col gap-4 sm:gap-5"
+    >
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="flex flex-col">
-          <h3 className="text-base font-bold text-[#025033] tracking-tight">Order & Profit Pipeline</h3>
-          <p className="text-xs sm:text-sm text-[#3A8067] font-medium mt-0.5">From order placement to confirmed ledger profit across all couriers</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-foreground">
+            Order &amp; Profit Pipeline
+          </h2>
+          <p className="text-[12.5px] sm:text-[13px] text-[var(--fy-faint)] mt-0.5">
+            From order placement to confirmed ledger profit across all couriers
+          </p>
         </div>
-        <button className="text-xs sm:text-sm font-semibold text-[#025033] bg-[#E6F7EF] hover:bg-[#CAE4D8] px-3.5 py-1.5 rounded-xl transition border border-[#CAE4D8] self-start sm:self-auto">
-          Reconciliation funnel
-        </button>
+        {onNavigateOrders ? (
+          <button
+            type="button"
+            onClick={onNavigateOrders}
+            className="fy-focus fy-chip inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-card px-3 py-1.5 text-[12px] font-medium text-[var(--fy-strong)] transition-colors"
+          >
+            <span>Reconciliation Funnel</span>
+            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        ) : (
+          <span className="inline-flex shrink-0 items-center rounded-full bg-muted px-3 py-1.5 text-[12px] font-medium text-muted-foreground border border-border/70">
+            Reconciliation Funnel
+          </span>
+        )}
       </div>
 
-      {/* Funnel Pipeline Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-3.5">
-        {pipeline.map((stage, idx) => {
-          const dotColor = stageDots[stage.key] || 'bg-[#3A8067]';
+      {/* Balanced 6-stage Funnel Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+        {pipeline.map((stage) => {
+          const dotColor = stageDots[stage.key] || 'bg-slate-400';
           return (
             <div
               key={stage.key}
-              className="bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl p-3 sm:p-4 flex flex-col justify-between min-h-[95px] sm:min-h-[105px] relative"
+              className="rounded-[16px] bg-muted/65 border border-border/70 p-3.5 sm:p-4 flex flex-col justify-between min-h-[104px]"
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                  <span className={`w-2 sm:w-2.5 h-2 sm:h-2.5 rounded-full ${dotColor}`} />
-                  <span className="text-[11px] sm:text-xs font-semibold text-[#3A8067]">{stage.label}</span>
-                </div>
+              <div className="flex items-start justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} aria-hidden="true" />
+                  <span className="text-[11.5px] sm:text-[12px] font-medium leading-tight text-muted-foreground">
+                    {stage.label}
+                  </span>
+                </span>
                 {stage.pct && (
-                  <span className="text-[11px] sm:text-xs font-bold text-[#3A8067]">{stage.pct}</span>
+                  <span className="text-[11px] font-semibold text-foreground tabular-nums shrink-0">{stage.pct}</span>
                 )}
               </div>
-              <div className="text-base sm:text-xl font-black text-[#025033] tracking-tight mt-1.5 break-words">
-                {stage.count} {stage.key === 'in_transit' ? 'parcels' : stage.key === 'settled' ? 'settled' : stage.key === 'reconciled' ? 'clean' : 'orders'}
+              <div className="mt-3 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                <span className="text-[20px] sm:text-[22px] font-semibold leading-none tracking-[-0.03em] text-foreground tabular-nums">
+                  {stage.count}
+                </span>
+                <span className="text-[12px] font-medium text-[var(--fy-faint)]">{unitLabel(stage.key)}</span>
               </div>
-              {idx < pipeline.length - 1 && (
-                <div className="hidden lg:block absolute -right-2.5 top-1/2 -translate-y-1/2 z-10 text-[#3A8067]">
-                  <ChevronRightIcon className="w-4 h-4" />
-                </div>
-              )}
             </div>
           );
         })}
 
-        {/* 6th box: Net Profit indicator */}
-        <div className="bg-[#025033] text-[#FFFFFF] rounded-xl p-3 sm:p-4 flex flex-col justify-between min-h-[95px] sm:min-h-[105px] border border-[#00432C]">
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <span className="w-2 sm:w-2.5 h-2 sm:h-2.5 rounded-full bg-[#CAE4D8]" />
-            <span className="text-[11px] sm:text-xs font-semibold text-[#CAE4D8]">Net Profit</span>
+        {/* 6th box: Net Profit indicator aligned on the same card grid */}
+        <div className="fy-hero relative rounded-[16px] p-3.5 sm:p-4 flex flex-col justify-between min-h-[104px]">
+          <div className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-emerald-300 shrink-0" aria-hidden="true" />
+            <span className="text-[11.5px] sm:text-[12px] font-medium leading-tight text-white/85">Net Profit</span>
           </div>
-          <div className="text-base sm:text-lg font-black text-[#FFFFFF] tracking-tight mt-1.5 break-words">
-            {netMarginPct.toFixed(1)}% margin
+          <div className="mt-3 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+            <span className="text-[20px] sm:text-[22px] font-semibold leading-none tracking-[-0.03em] text-white tabular-nums">
+              {netMarginPct !== null && netMarginPct !== undefined ? `${netMarginPct.toFixed(1)}%` : 'Restricted'}
+            </span>
+            {netMarginPct !== null && netMarginPct !== undefined && (
+              <span className="text-[12px] font-medium text-white/75">margin</span>
+            )}
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

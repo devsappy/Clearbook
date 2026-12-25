@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { formatTaka, api } from '@/lib/api';
+import { api } from '@/lib/api';
+import { useCurrency } from '@/lib/currencyContext';
 import { PlusIcon } from './icons';
 
 interface JournalEntry {
@@ -26,6 +27,7 @@ interface MiscExpenseCardProps {
  * /api/expenses, so every taka is tracked in the database ledger.
  */
 export function MiscExpenseCard({ entries = [], onRefresh, onSuccess }: MiscExpenseCardProps) {
+  const { symbol, formatMoney } = useCurrency();
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -65,7 +67,7 @@ export function MiscExpenseCard({ entries = [], onRefresh, onSuccess }: MiscExpe
       });
       setAmount('');
       setNote('');
-      onSuccess(`Miscellaneous expense of ৳${val.toLocaleString('en-BD')} recorded in the ledger`);
+      onSuccess(`Miscellaneous expense of ${symbol}${val.toLocaleString('en-US')} recorded in the ledger`);
       onRefresh();
     } catch (err: any) {
       setError(err.message || 'Failed to record expense');
@@ -75,33 +77,42 @@ export function MiscExpenseCard({ entries = [], onRefresh, onSuccess }: MiscExpe
   };
 
   return (
-    <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-4 sm:p-5 lg:p-6 shadow-xs flex flex-col gap-4 sm:gap-5 h-full">
+    <section
+      aria-label="Record Miscellaneous Expense"
+      className="rounded-[20px] bg-card border border-border/60 p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col gap-4 sm:gap-5 h-full"
+    >
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E5EAE7] pb-3 sm:pb-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/70 pb-3.5">
         <div>
-          <h3 className="text-base font-bold text-[#025033] tracking-tight">Record Miscellaneous Expense</h3>
-          <p className="text-xs sm:text-sm text-[#3A8067] font-medium mt-0.5">
+          <h3 className="text-[17px] font-semibold tracking-[-0.02em] text-foreground">
+            Record Miscellaneous Expense
+          </h3>
+          <p className="text-[12.5px] sm:text-[13px] text-[var(--fy-faint)] mt-0.5">
             Small spends outside the standard heads — saved to the ledger instantly.
           </p>
         </div>
         {totalMisc > 0 && (
-          <span className="text-xs font-bold text-[#3A8067] bg-[#FAFCF9] px-3 py-1 rounded-full border border-[#E5EAE7] whitespace-nowrap self-start sm:self-auto">
-            Recent: {formatTaka(totalMisc)}
+          <span className="rounded-full bg-[var(--fy-soft)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--fy-text)] whitespace-nowrap shrink-0 tabular-nums">
+            Recent: {formatMoney(totalMisc)}
           </span>
         )}
       </div>
 
       {/* Quick form */}
-      <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
         {error && (
-          <div className="p-3 bg-[#E6F7EF] border border-[#3A8067] text-[#025033] text-sm rounded-xl">
+          <div role="alert" className="p-3 bg-[var(--fy-rose-bg)] text-[var(--fy-rose)] text-[13px] rounded-[12px] font-medium">
             {error}
           </div>
         )}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-bold uppercase text-[#3A8067] mb-1.5 tracking-wider">Amount (৳)</label>
+            <label htmlFor="misc-expense-amount" className="block text-[11.5px] font-semibold uppercase text-[var(--fy-faint)] mb-1.5 tracking-[0.06em]">
+              Amount ({symbol.trim()})
+            </label>
             <input
+              id="misc-expense-amount"
+              name="miscAmount"
               type="number"
               step="0.01"
               min="0.01"
@@ -109,61 +120,75 @@ export function MiscExpenseCard({ entries = [], onRefresh, onSuccess }: MiscExpe
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               required
-              className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3.5 py-2.5 text-sm font-mono text-[#025033] placeholder-[#3A8067] focus:outline-none focus:border-[#025033] transition shadow-2xs"
+              className="fy-focus-in h-10 w-full bg-muted/65 border border-border rounded-[12px] px-3.5 text-[14px] font-mono tabular-nums text-foreground placeholder:text-[var(--fy-faint)] focus:bg-card focus:border-[var(--fy-600)] transition-colors"
             />
           </div>
           <div>
-            <label className="block text-xs font-bold uppercase text-[#3A8067] mb-1.5 tracking-wider">Date</label>
+            <label htmlFor="misc-expense-date" className="block text-[11.5px] font-semibold uppercase text-[var(--fy-faint)] mb-1.5 tracking-[0.06em]">
+              Date
+            </label>
             <input
+              id="misc-expense-date"
+              name="miscDate"
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
               required
-              className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3.5 py-2.5 text-sm text-[#025033] focus:outline-none focus:border-[#025033] transition shadow-2xs"
+              className="fy-focus-in h-10 w-full bg-muted/65 border border-border rounded-[12px] px-3.5 text-[14px] tabular-nums text-foreground focus:bg-card focus:border-[var(--fy-600)] transition-colors"
             />
           </div>
         </div>
         <div>
-          <label className="block text-xs font-bold uppercase text-[#3A8067] mb-1.5 tracking-wider">What was it for?</label>
+          <label htmlFor="misc-expense-note" className="block text-[11.5px] font-semibold uppercase text-[var(--fy-faint)] mb-1.5 tracking-[0.06em]">
+            What was it for?
+          </label>
           <input
+            id="misc-expense-note"
+            name="miscNote"
             type="text"
-            placeholder="e.g. Snacks for delivery man, rickshaw fare, tape..."
+            placeholder="e.g. Courier tip, packaging tape…"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={200}
-            className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3.5 py-2.5 text-sm text-[#025033] placeholder-[#3A8067] focus:outline-none focus:border-[#025033] transition shadow-2xs"
+            className="fy-focus-in h-10 w-full bg-muted/65 border border-border rounded-[12px] px-3.5 text-[14px] text-foreground placeholder:text-[var(--fy-faint)] focus:bg-card focus:border-[var(--fy-600)] transition-colors"
           />
         </div>
         <button
           type="submit"
           disabled={saving}
-          className="w-full bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] disabled:opacity-60 font-bold text-sm py-3 rounded-xl transition shadow-xs flex items-center justify-center gap-2 mt-1"
+          className="fy-focus fy-primary w-full h-11 rounded-full disabled:opacity-60 font-semibold text-[13.5px] transition-opacity flex items-center justify-center gap-2 mt-1"
         >
           <PlusIcon className="w-4 h-4" />
-          <span>{saving ? 'Posting journal...' : 'Record Misc Expense'}</span>
+          <span>{saving ? 'Posting journal…' : 'Record Misc Expense'}</span>
         </button>
       </form>
 
       {/* Recent misc expenses */}
-      <div className="flex flex-col gap-2 pt-1">
-        <span className="text-xs font-bold uppercase tracking-wider text-[#3A8067]">Recent misc expenses</span>
+      <div className="flex flex-col gap-2 pt-2 border-t border-border/60 mt-auto">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--fy-faint)]">
+          Recent misc expenses
+        </span>
         {miscEntries.length === 0 ? (
-          <span className="text-sm text-[#3A8067] py-2">No miscellaneous expenses recorded yet</span>
+          <span className="text-[13px] text-muted-foreground py-2">No miscellaneous expenses recorded yet.</span>
         ) : (
-          miscEntries.map((j) => {
-            const amt = Math.max(0, (j.lines || []).filter((l) => l.account === 'other_expense').reduce((s, l) => s + (l.amount || 0), 0));
-            return (
-              <div key={j.id} className="flex items-center justify-between gap-2.5 py-2 px-3 rounded-xl hover:bg-[#E6F7EF]/40 transition">
-                <div className="flex flex-col min-w-0">
-                  <span className="text-sm font-semibold text-[#025033] truncate">{j.memo || 'Misc expense'}</span>
-                  <span className="text-xs text-[#3A8067] mt-0.5">{j.entry_date}</span>
+          <div className="flex flex-col gap-1">
+            {miscEntries.map((j) => {
+              const amt = Math.max(0, (j.lines || []).filter((l) => l.account === 'other_expense').reduce((s, l) => s + (l.amount || 0), 0));
+              return (
+                <div key={j.id} className="flex items-center justify-between gap-2.5 py-2 px-3 rounded-[12px] hover:bg-muted/60 transition-colors">
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-[13.5px] font-medium text-foreground truncate">{j.memo || 'Misc expense'}</span>
+                    <span className="text-[11.5px] text-[var(--fy-faint)] mt-0.5 tabular-nums">{j.entry_date}</span>
+                  </div>
+                  <span className="text-[13.5px] font-mono font-semibold text-foreground shrink-0 tabular-nums">
+                    -{formatMoney(amt)}
+                  </span>
                 </div>
-                <span className="text-sm font-mono font-bold text-[#025033] shrink-0">-{formatTaka(amt)}</span>
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
         )}
       </div>
-    </div>
+    </section>
   );
 }

@@ -14,6 +14,7 @@ and administrative workflows across all 11 Super Admin Console views:
 10. Support Tickets & 5-Stage Onboarding Funnel
 11. System Settings, Feature Flags & Maintenance Mode
 """
+import asyncio
 from datetime import datetime, timezone
 import json
 from typing import Dict, Any, Optional, List, Tuple
@@ -42,7 +43,7 @@ class CreateTenantInput(BaseModel):
     owner_email: str
     owner_password: str
     owner_whatsapp: Optional[str] = None
-    currency: Optional[str] = "BDT"
+    currency: Optional[str] = "USD"
 
 class PauseTenantInput(BaseModel):
     reason: Optional[str] = "Subscription payment overdue"
@@ -280,7 +281,7 @@ def get_worker_fleet() -> Tuple[int, int, List[Dict[str, Any]]]:
 # ==============================================================================
 
 @router.get("/overview")
-async def get_platform_overview(
+def get_platform_overview(
     range_param: str = Query("month", alias="range"),
     current: Dict[str, Any] = Depends(require_admin)
 ):
@@ -420,6 +421,7 @@ async def get_platform_overview(
         "delivered_gmv": gmv_poisha,
         "total_gmv": gmv_poisha,
         "tenants_count": int(tenant_stats.get("total_tenants") or 0),
+        "active_sessions_count": int(active_sessions_count or 0),
         "orders_tracked_count": int(order_stats.get("total_orders") or 0),
         "system_health": f"{failing_jobs_count} failing" if failing_jobs_count > 0 else "All healthy",
         "healthy_jobs_count": int(job_stats.get("healthy_jobs") or 0),
@@ -470,7 +472,7 @@ async def get_platform_overview(
 # ==============================================================================
 
 @router.get("/tenants")
-async def list_tenants(
+def list_tenants(
     status: Optional[str] = Query(None),
     plan: Optional[str] = Query(None),
     current: Dict[str, Any] = Depends(require_admin)
@@ -486,48 +488,88 @@ async def list_tenants(
         params.append(plan)
 
     merchants = all(f"SELECT * FROM merchants WHERE {' AND '.join(where_clauses)} ORDER BY id ASC", *params)
-    
-    tenant_list = []
-    for m in merchants:
-        m_id = m["id"]
-        users = all("SELECT id, name, email, whatsapp, role, created_at FROM users WHERE merchant_id = ? ORDER BY id ASC", m_id)
-        owner = next((u for u in users if u["role"] in ("agency_owner", "owner")), None)
-        accountants = [u for u in users if u["role"] == "accountant"]
-        
-        orders_stat = one("""
+
+    users_by_m: Dict[int, List[Dict[str, Any]]] = {}
+    for u in all("SELECT id, merchant_id, name, email, whatsapp, role, created_at FROM users ORDER BY id ASC"):
+        users_by_m.setdefault(u["merchant_id"], []).append(u)
+
+    orders_by_m = {
+        r["merchant_id"]: r
+        for r in all("""
             SELECT 
+                merchant_id,
                 COUNT(*) as total_orders,
                 COALESCE(SUM(total), 0) as total_gmv,
                 COALESCE(SUM(CASE WHEN status = 'delivered' THEN total ELSE 0 END), 0) as delivered_gmv,
                 COALESCE(SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END), 0) as delivered_count,
                 COALESCE(SUM(CASE WHEN status = 'returned' THEN 1 ELSE 0 END), 0) as returned_count,
-                COALESCE(SUM(CASE WHEN status = 'in_transit' THEN 1 ELSE 0 END), 0) as in_transit_count
-            FROM orders WHERE merchant_id = ?
-        """, m_id) or {"total_orders": 0, "total_gmv": 0, "delivered_gmv": 0, "delivered_count": 0, "returned_count": 0, "in_transit_count": 0}
+                COALESCE(SUM(CASE WHEN status = 'in_transit' THEN 1 ELSE 0 END), 0) as in_transit_count,
+                MAX(order_date) as last_order_date
+            FROM orders
+            GROUP BY merchant_id
+        """)
+    }
 
-        cash_stat = one("""
-            SELECT COALESCE(SUM(amount), 0) as total_cash
+    cash_by_m = {
+        r["merchant_id"]: int(r.get("total_cash") or 0)
+        for r in all("""
+            SELECT merchant_id, COALESCE(SUM(amount), 0) as total_cash
             FROM journal_lines
-            WHERE merchant_id = ? AND account = 'cash'
-        """, m_id) or {"total_cash": 0}
-        
-        s = get_settings(m_id)
+            WHERE account = 'cash'
+            GROUP BY merchant_id
+        """)
+    }
+
+    last_log_by_m = {
+        r["merchant_id"]: r.get("last_at")
+        for r in all("""
+            SELECT merchant_id, MAX(at) as last_at
+            FROM audit_log
+            WHERE merchant_id IS NOT NULL
+            GROUP BY merchant_id
+        """)
+    }
+
+    tenant_list = []
+    for m in merchants:
+        m_id = m["id"]
+        users = users_by_m.get(m_id, [])
+        owner = next((u for u in users if u["role"] in ("agency_owner", "owner")), None)
+        accountants = [u for u in users if u["role"] == "accountant"]
+
+        orders_stat = orders_by_m.get(m_id) or {}
+        total_orders = int(orders_stat.get("total_orders") or 0)
+        total_gmv = int(orders_stat.get("total_gmv") or 0)
+        delivered_gmv = int(orders_stat.get("delivered_gmv") or 0)
+        delivered_count = int(orders_stat.get("delivered_count") or 0)
+        returned_count = int(orders_stat.get("returned_count") or 0)
+        in_transit_count = int(orders_stat.get("in_transit_count") or 0)
+        recorded_cash = cash_by_m.get(m_id, 0)
+
+        raw_settings = m.get("settings")
+        if isinstance(raw_settings, str):
+            try:
+                s = json.loads(raw_settings)
+            except Exception:
+                s = {}
+        elif isinstance(raw_settings, dict):
+            s = raw_settings
+        else:
+            s = {}
         integ = s.get("integrations", {}) if isinstance(s, dict) else {}
         courier_conn = bool(integ.get("courier_website", {}).get("connected") or integ.get("courier_website", {}).get("api_key"))
         meta_conn = bool(integ.get("meta_ads", {}).get("connected") or integ.get("meta_ads", {}).get("access_token"))
         wa_conn = bool(integ.get("whatsapp_business", {}).get("connected") or integ.get("whatsapp_business", {}).get("phone_number_id"))
 
-        last_log = one("SELECT at FROM audit_log WHERE merchant_id = ? ORDER BY id DESC LIMIT 1", m_id)
-        last_order = one("SELECT order_date FROM orders WHERE merchant_id = ? ORDER BY id DESC LIMIT 1", m_id)
-        last_active = (last_log.get("at") if last_log else None) or (last_order.get("order_date") if last_order else m["created_at"])
+        last_active = last_log_by_m.get(m_id) or orders_stat.get("last_order_date") or m["created_at"]
 
         tenant_list.append({
             "id": m_id,
             "name": m["name"],
             "status": m.get("status") or "active",
             "plan": m.get("plan", "starter"),
-            "plan_price": m.get("plan_price", 100000),
-            "order_limit": m.get("order_limit", 5000),
+            "plan_price": int(m.get("plan_price") or 100000),
+            "order_limit": int(m.get("order_limit") or 5000),
             "paused_reason": m.get("paused_reason"),
             "created_at": m["created_at"],
             "is_active_selection": (m_id == active_m_id),
@@ -542,13 +584,13 @@ async def list_tenants(
                 "accountants": len(accountants),
             },
             "metrics": {
-                "total_orders": orders_stat["total_orders"],
-                "total_gmv": orders_stat["total_gmv"],
-                "delivered_gmv": orders_stat["delivered_gmv"],
-                "delivered_count": orders_stat["delivered_count"],
-                "returned_count": orders_stat["returned_count"],
-                "in_transit_count": orders_stat["in_transit_count"],
-                "recorded_cash": cash_stat["total_cash"] if cash_stat else 0,
+                "total_orders": total_orders,
+                "total_gmv": total_gmv,
+                "delivered_gmv": delivered_gmv,
+                "delivered_count": delivered_count,
+                "returned_count": returned_count,
+                "in_transit_count": in_transit_count,
+                "recorded_cash": recorded_cash,
             },
             "integrations": {
                 "courier": courier_conn,
@@ -561,7 +603,7 @@ async def list_tenants(
     return {"tenants": tenant_list, "current_merchant_id": active_m_id}
 
 @router.get("/tenants/{tenant_id}/inspection")
-async def get_tenant_inspection(
+def get_tenant_inspection(
     tenant_id: int,
     current: Dict[str, Any] = Depends(require_admin)
 ):
@@ -578,16 +620,19 @@ async def get_tenant_inspection(
             COUNT(CASE WHEN status = 'returned' THEN 1 END) as returned_orders
         FROM orders WHERE merchant_id = ?;
     """, tenant_id) or {"total_orders": 0, "delivered_gmv": 0, "returned_orders": 0}
-    total_o = max(1, orders_stat["total_orders"])
-    return_rate = round(orders_stat["returned_orders"] * 100.0 / total_o, 1)
+    total_o = max(1, int(orders_stat.get("total_orders") or 0))
+    delivered_gmv = int(orders_stat.get("delivered_gmv") or 0)
+    returned_orders = int(orders_stat.get("returned_orders") or 0)
+    return_rate = round(returned_orders * 100.0 / total_o, 1)
 
     unresolved_stat = one("""
         SELECT COALESCE(SUM(value), 0) as unresolved_poisha
         FROM exception_queue WHERE merchant_id = ? AND status = 'open';
     """, tenant_id) or {"unresolved_poisha": 0}
+    unresolved_poisha = int(unresolved_stat.get("unresolved_poisha") or 0)
 
-    cap = max(1, merchant.get("ai_token_cap") or 50000)
-    used = merchant.get("ai_tokens_used") or 0
+    cap = max(1, int(merchant.get("ai_token_cap") or 50000))
+    used = int(merchant.get("ai_tokens_used") or 0)
     token_usage_pct = round(used * 100.0 / cap, 1)
 
     integrations_raw = all("SELECT * FROM integration_connections WHERE merchant_id = ?", tenant_id)
@@ -614,10 +659,10 @@ async def get_tenant_inspection(
                 "error_reason": None
             }
 
-    month_orders = one("""
+    month_orders = int((one("""
         SELECT COUNT(*) as c FROM orders 
         WHERE merchant_id = ? AND substr(order_date, 1, 7) = substr(?, 1, 7);
-    """, tenant_id, today())["c"]
+    """, tenant_id, today()) or {}).get("c") or 0)
 
     return {
         "tenant_id": tenant_id,
@@ -628,24 +673,24 @@ async def get_tenant_inspection(
         "created_at": merchant["created_at"],
         "owner": owner,
         "metrics": {
-            "delivered_gmv_poisha": orders_stat["delivered_gmv"],
-            "delivered_gmv_taka": round(orders_stat["delivered_gmv"] / 100.0, 2),
+            "delivered_gmv_poisha": delivered_gmv,
+            "delivered_gmv_taka": round(delivered_gmv / 100.0, 2),
             "return_rate_pct": return_rate,
-            "unresolved_poisha": unresolved_stat["unresolved_poisha"],
-            "unresolved_taka": round(unresolved_stat["unresolved_poisha"] / 100.0, 2),
+            "unresolved_poisha": unresolved_poisha,
+            "unresolved_taka": round(unresolved_poisha / 100.0, 2),
             "ai_tokens_used_pct": token_usage_pct
         },
         "integrations": integrations_result,
         "limits": {
             "orders_this_month": month_orders,
-            "order_limit": merchant.get("order_limit") or 5000,
+            "order_limit": int(merchant.get("order_limit") or 5000),
             "ai_tokens_used": used,
             "ai_token_cap": cap
         }
     }
 
 @router.post("/tenants/{tenant_id}/plan")
-async def change_tenant_plan(
+def change_tenant_plan(
     tenant_id: int,
     data: ChangePlanInput,
     current: Dict[str, Any] = Depends(require_admin)
@@ -671,7 +716,7 @@ async def change_tenant_plan(
     return {"ok": True, "plan": data.plan}
 
 @router.post("/tenants/{tenant_id}/limits")
-async def update_tenant_limits(
+def update_tenant_limits(
     tenant_id: int,
     data: SetLimitsInput,
     current: Dict[str, Any] = Depends(require_admin)
@@ -691,7 +736,7 @@ async def update_tenant_limits(
     return {"ok": True}
 
 @router.post("/tenants/{tenant_id}/impersonate")
-async def impersonate_tenant(
+def impersonate_tenant(
     tenant_id: int,
     data: Optional[ImpersonateInput] = None,
     current: Dict[str, Any] = Depends(require_admin)
@@ -729,7 +774,7 @@ async def impersonate_tenant(
 # ==============================================================================
 
 @router.get("/users")
-async def list_platform_users(current: Dict[str, Any] = Depends(require_admin)):
+def list_platform_users(current: Dict[str, Any] = Depends(require_admin)):
     users_raw = all("""
         SELECT 
             u.id, u.merchant_id, u.name, u.email, u.whatsapp, u.role, u.created_at,
@@ -799,7 +844,7 @@ async def list_platform_users(current: Dict[str, Any] = Depends(require_admin)):
     }
 
 @router.get("/users/{user_id}/sessions")
-async def get_user_sessions(user_id: int, current: Dict[str, Any] = Depends(require_admin)):
+def get_user_sessions(user_id: int, current: Dict[str, Any] = Depends(require_admin)):
     target_user = one("SELECT u.*, m.name as merchant_name FROM users u LEFT JOIN merchants m ON u.merchant_id = m.id WHERE u.id = ?", user_id)
     if not target_user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -845,7 +890,7 @@ async def get_user_sessions(user_id: int, current: Dict[str, Any] = Depends(requ
     }
 
 @router.delete("/sessions/{token}")
-async def revoke_session(token: str, current: Dict[str, Any] = Depends(require_admin)):
+def revoke_session(token: str, current: Dict[str, Any] = Depends(require_admin)):
     run("DELETE FROM sessions WHERE token = ?", token)
     log_audit(
         merchant_id=None,
@@ -857,7 +902,7 @@ async def revoke_session(token: str, current: Dict[str, Any] = Depends(require_a
     return {"ok": True, "revoked_token": token}
 
 @router.post("/users/{user_id}/revoke-sessions")
-async def revoke_all_user_sessions(user_id: int, current: Dict[str, Any] = Depends(require_admin)):
+def revoke_all_user_sessions(user_id: int, current: Dict[str, Any] = Depends(require_admin)):
     run("DELETE FROM sessions WHERE user_id = ?", user_id)
     log_audit(
         merchant_id=None,
@@ -869,7 +914,7 @@ async def revoke_all_user_sessions(user_id: int, current: Dict[str, Any] = Depen
     return {"ok": True, "user_id": user_id}
 
 @router.post("/sessions/revoke-stale")
-async def revoke_stale_sessions(current: Dict[str, Any] = Depends(require_admin)):
+def revoke_stale_sessions(current: Dict[str, Any] = Depends(require_admin)):
     # Delete sessions idle > 30 days or expired
     stale_date = add_days(today(), -30)
     res = run("DELETE FROM sessions WHERE expires_at < ?", now_iso())
@@ -888,7 +933,7 @@ async def revoke_stale_sessions(current: Dict[str, Any] = Depends(require_admin)
 # ==============================================================================
 
 @router.get("/exceptions")
-async def get_exceptions_overview(current: Dict[str, Any] = Depends(require_admin)):
+def get_exceptions_overview(current: Dict[str, Any] = Depends(require_admin)):
     unresolved_totals = one("""
         SELECT 
             COALESCE(SUM(value), 0) as total_val_poisha,
@@ -1014,7 +1059,7 @@ async def get_exceptions_overview(current: Dict[str, Any] = Depends(require_admi
     }
 
 @router.post("/exceptions/scan")
-async def scan_all_exceptions(current: Dict[str, Any] = Depends(require_admin)):
+def scan_all_exceptions(current: Dict[str, Any] = Depends(require_admin)):
     from app.domain.exceptions import scan_merchant
     merchants = all("SELECT id FROM merchants WHERE status != 'paused'")
     for m in merchants:
@@ -1036,8 +1081,9 @@ async def scan_all_exceptions(current: Dict[str, Any] = Depends(require_admin)):
 # ==============================================================================
 
 @router.get("/billing")
-async def get_billing_dashboard(current: Dict[str, Any] = Depends(require_admin)):
-    mrr_stat = one("SELECT COALESCE(SUM(plan_price), 0) as mrr FROM merchants WHERE status != 'paused';")["mrr"]
+def get_billing_dashboard(current: Dict[str, Any] = Depends(require_admin)):
+    mrr_row = one("SELECT COALESCE(SUM(plan_price), 0) as mrr FROM merchants WHERE status != 'paused';") or {}
+    mrr_stat = int(mrr_row.get("mrr") or 0)
 
     curr_period = today()[:7]
     col_stat = one("""
@@ -1059,17 +1105,22 @@ async def get_billing_dashboard(current: Dict[str, Any] = Depends(require_admin)
     """) or {}
 
     plans_raw = all("SELECT * FROM saas_plans ORDER BY price_poisha ASC;")
+    plan_counts = {
+        r["plan"]: int(r.get("c") or 0)
+        for r in all("SELECT plan, COUNT(*) as c FROM merchants GROUP BY plan;")
+    }
     plans_list = []
     for p in plans_raw:
-        m_count = one("SELECT COUNT(*) as c FROM merchants WHERE plan = ?", p["id"])["c"]
+        m_count = plan_counts.get(p["id"], 0)
+        price_p = int(p.get("price_poisha") or 0)
         plans_list.append({
             "id": p["id"],
             "name": p["name"],
-            "price_poisha": int(p["price_poisha"]),
-            "price_taka": round(int(p["price_poisha"]) / 100.0, 2),
-            "order_limit": p["order_limit"],
-            "courier_limit": p["courier_limit"],
-            "user_limit": p["user_limit"],
+            "price_poisha": price_p,
+            "price_taka": round(price_p / 100.0, 2),
+            "order_limit": int(p.get("order_limit") or 0),
+            "courier_limit": int(p.get("courier_limit") or 0),
+            "user_limit": int(p.get("user_limit") or 0),
             "has_whatsapp": bool(p.get("has_whatsapp")),
             "has_meta_sync": bool(p.get("has_meta_sync")),
             "has_mushak": bool(p.get("has_mushak")),
@@ -1145,7 +1196,7 @@ async def get_billing_dashboard(current: Dict[str, Any] = Depends(require_admin)
     }
 
 @router.post("/billing/retry/{invoice_id}")
-async def retry_invoice_collection(invoice_id: int, current: Dict[str, Any] = Depends(require_admin)):
+def retry_invoice_collection(invoice_id: int, current: Dict[str, Any] = Depends(require_admin)):
     inv = one("SELECT * FROM billing_invoices WHERE id = ?", invoice_id)
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
@@ -1175,7 +1226,7 @@ async def retry_invoice_collection(invoice_id: int, current: Dict[str, Any] = De
 # ==============================================================================
 
 @router.get("/jobs")
-async def get_jobs_and_queues(current: Dict[str, Any] = Depends(require_admin)):
+def get_jobs_and_queues(current: Dict[str, Any] = Depends(require_admin)):
     jobs_raw = all("SELECT * FROM scheduled_jobs ORDER BY (status = 'failed') DESC, name ASC;")
     failing_jobs = [j for j in jobs_raw if j["status"] in ("failed", "failing")]
     
@@ -1225,23 +1276,34 @@ async def get_jobs_and_queues(current: Dict[str, Any] = Depends(require_admin)):
         "workers": workers,
         "dead_letter_count": dlq_count,
         "dead_letter_by_job": dlq_by_job,
-        "scaling_suggestion": "Queue depth has remained elevated. Scaling worker pool by 2 workers will clear backlog in 8 minutes."
+        "scaling_suggestion": (
+            f"Queue backlog is {sum(int(q.get('depth') or 0) for q in queues)} items across {len(queues)} queues; consider adding {max(1, (sum(int(q.get('depth') or 0) for q in queues) - max(1, len(workers)) * 10 + 9) // 10)} worker(s)."
+            if sum(int(q.get('depth') or 0) for q in queues) > max(1, len(workers)) * 10
+            else (
+                f"Queue depth is {sum(int(q.get('depth') or 0) for q in queues)} across {len(workers)} active workers; capacity is healthy."
+                if sum(int(q.get('depth') or 0) for q in queues) > 0
+                else "All queues are clear; no additional worker scaling needed."
+            )
+        ),
     }
 
 @router.post("/jobs/{job_key}/retry")
-async def retry_scheduled_job(job_key: str, current: Dict[str, Any] = Depends(require_admin)):
+def retry_scheduled_job(job_key: str, current: Dict[str, Any] = Depends(require_admin)):
+    from app.lib.scheduler import dispatch_scheduled_job
+
     run("UPDATE scheduled_jobs SET status = 'running', last_run_at = ? WHERE job_key = ?", now_iso(), job_key)
+    dispatch = dispatch_scheduled_job(job_key)
     log_audit(
         merchant_id=None,
         action="admin_retry_job",
         actor=f"user:{current['user']['id']}",
         entity="scheduled_jobs",
-        details={"job_key": job_key}
+        details={"job_key": job_key, **dispatch},
     )
-    return {"ok": True, "job_key": job_key, "status": "triggered"}
+    return {"ok": True, "job_key": job_key, **dispatch}
 
 @router.post("/jobs/{job_key}/skip-batch")
-async def skip_job_batch(
+def skip_job_batch(
     job_key: str,
     data: SkipBatchInput,
     current: Dict[str, Any] = Depends(require_admin)
@@ -1269,7 +1331,7 @@ async def skip_job_batch(
     return {"ok": True, "bypassed_merchant_id": data.merchant_id}
 
 @router.post("/jobs/scale-workers")
-async def scale_workers(data: ScaleWorkersInput, current: Dict[str, Any] = Depends(require_admin)):
+def scale_workers(data: ScaleWorkersInput, current: Dict[str, Any] = Depends(require_admin)):
     fleet_val = json.dumps({"workers_total": data.count, "workers_online": data.count})
     cfg_row = one("SELECT config_key FROM system_config WHERE config_key = 'worker_fleet'")
     if cfg_row:
@@ -1286,7 +1348,7 @@ async def scale_workers(data: ScaleWorkersInput, current: Dict[str, Any] = Depen
     return {"ok": True, "worker_count": data.count}
 
 @router.get("/jobs/dead-letter")
-async def list_dead_letter_queue(current: Dict[str, Any] = Depends(require_admin)):
+def list_dead_letter_queue(current: Dict[str, Any] = Depends(require_admin)):
     dlq = all("SELECT * FROM dead_letter_jobs ORDER BY id DESC LIMIT 50")
     return {"dead_letter_jobs": dlq}
 
@@ -1296,6 +1358,10 @@ async def list_dead_letter_queue(current: Dict[str, Any] = Depends(require_admin
 
 @router.get("/integrations")
 async def get_integrations_health(current: Dict[str, Any] = Depends(require_admin)):
+    return await asyncio.to_thread(_get_integrations_health_sync, current)
+
+
+def _get_integrations_health_sync(current: Dict[str, Any]):
     conns_raw = all("SELECT * FROM integration_connections;")
     total_conns = len(conns_raw)
     total_tenants_row = one("SELECT COUNT(*) as c FROM merchants")
@@ -1476,7 +1542,7 @@ async def get_integrations_health(current: Dict[str, Any] = Depends(require_admi
     }
 
 @router.post("/integrations/{connection_id}/relink")
-async def send_relink_request(connection_id: int, current: Dict[str, Any] = Depends(require_admin)):
+def send_relink_request(connection_id: int, current: Dict[str, Any] = Depends(require_admin)):
     conn = one("SELECT * FROM integration_connections WHERE id = ?", connection_id)
     if not conn:
         raise HTTPException(status_code=404, detail="Connection not found")
@@ -1496,7 +1562,7 @@ async def send_relink_request(connection_id: int, current: Dict[str, Any] = Depe
 # ==============================================================================
 
 @router.get("/audit-log")
-async def get_audit_log_feed(
+def get_audit_log_feed(
     q: Optional[str] = Query(None),
     date: Optional[str] = Query(None),
     tenant_id: Optional[int] = Query(None),
@@ -1600,6 +1666,10 @@ async def get_audit_log_feed(
 
 @router.get("/ai")
 async def get_ai_control_telemetry(current: Dict[str, Any] = Depends(require_admin)):
+    return await asyncio.to_thread(_get_ai_control_telemetry_sync, current)
+
+
+def _get_ai_control_telemetry_sync(current: Dict[str, Any]):
     drafts_stat = one("""
         SELECT 
             COUNT(*) as total_drafts,
@@ -1619,12 +1689,25 @@ async def get_ai_control_telemetry(current: Dict[str, Any] = Depends(require_adm
     """)
     prompts_raw = all("SELECT * FROM ai_prompt_versions ORDER BY id DESC;")
 
-    heaviest_raw = all("""
-        SELECT id, name, ai_tokens_used, ai_token_cap,
-               ROUND(ai_tokens_used * 100.0 / MAX(1, ai_token_cap), 1) as usage_pct
-        FROM merchants
-        ORDER BY usage_pct DESC LIMIT 5;
+    merchants_tok = all("""
+        SELECT id, name,
+               COALESCE(ai_tokens_used, 0) as ai_tokens_used,
+               COALESCE(ai_token_cap, 50000) as ai_token_cap
+        FROM merchants;
     """)
+    heaviest_raw = []
+    for mt in merchants_tok:
+        used_t = int(mt.get("ai_tokens_used") or 0)
+        cap_t = max(1, int(mt.get("ai_token_cap") or 50000))
+        heaviest_raw.append({
+            "id": mt["id"],
+            "name": mt["name"],
+            "ai_tokens_used": used_t,
+            "ai_token_cap": cap_t,
+            "usage_pct": round(used_t * 100.0 / cap_t, 1),
+        })
+    heaviest_raw.sort(key=lambda x: x["usage_pct"], reverse=True)
+    heaviest_raw = heaviest_raw[:5]
 
     guardrails_rows = all("SELECT * FROM ai_guardrails ORDER BY guardrail_key;")
     guardrails = {}
@@ -1718,7 +1801,7 @@ async def get_ai_control_telemetry(current: Dict[str, Any] = Depends(require_adm
     }
 
 @router.post("/ai/prompts/{version}/rollout")
-async def set_prompt_rollout(
+def set_prompt_rollout(
     version: str,
     data: PromptRolloutInput,
     current: Dict[str, Any] = Depends(require_admin)
@@ -1735,7 +1818,7 @@ async def set_prompt_rollout(
     return {"ok": True, "version": version, "percentage": data.percentage}
 
 @router.put("/ai/guardrails")
-async def update_ai_guardrails(
+def update_ai_guardrails(
     data: UpdateGuardrailsInput,
     current: Dict[str, Any] = Depends(require_admin)
 ):
@@ -1786,7 +1869,7 @@ async def update_ai_guardrails(
     return {"ok": True, "guardrails": updated_guardrails}
 
 @router.put("/ai/routes")
-async def update_ai_routes(
+def update_ai_routes(
     data: UpdateModelRoutesInput,
     current: Dict[str, Any] = Depends(require_admin)
 ):
@@ -1815,6 +1898,10 @@ async def update_ai_routes(
 
 @router.get("/support")
 async def get_support_overview(current: Dict[str, Any] = Depends(require_admin)):
+    return await asyncio.to_thread(_get_support_overview_sync, current)
+
+
+def _get_support_overview_sync(current: Dict[str, Any]):
     tickets_raw = all("""
         SELECT st.*, m.name as merchant_name, u.name as assigned_to_name
         FROM support_tickets st
@@ -1885,7 +1972,7 @@ async def get_support_overview(current: Dict[str, Any] = Depends(require_admin))
     }
 
 @router.post("/announcements")
-async def create_announcement(data: CreateAnnouncementInput, current: Dict[str, Any] = Depends(require_admin)):
+def create_announcement(data: CreateAnnouncementInput, current: Dict[str, Any] = Depends(require_admin)):
     new_id = insert("announcements", {
         "title": data.title,
         "message": data.message,
@@ -1911,7 +1998,7 @@ async def create_announcement(data: CreateAnnouncementInput, current: Dict[str, 
 # ==============================================================================
 
 @router.get("/settings")
-async def get_system_settings(current: Dict[str, Any] = Depends(require_admin)):
+def get_system_settings(current: Dict[str, Any] = Depends(require_admin)):
     flags_raw = all("SELECT * FROM feature_flags ORDER BY flag_key ASC;")
     adapters_raw = all("SELECT * FROM courier_adapters ORDER BY courier_code ASC;")
 
@@ -1952,7 +2039,7 @@ async def get_system_settings(current: Dict[str, Any] = Depends(require_admin)):
     }
 
 @router.put("/settings/flags")
-async def update_feature_flags(data: UpdateFlagsInput, current: Dict[str, Any] = Depends(require_admin)):
+def update_feature_flags(data: UpdateFlagsInput, current: Dict[str, Any] = Depends(require_admin)):
     for flag_key, pct in data.flags.items():
         run("UPDATE feature_flags SET rollout_percentage = ?, updated_at = ? WHERE flag_key = ?", pct, now_iso(), flag_key)
 
@@ -1966,7 +2053,7 @@ async def update_feature_flags(data: UpdateFlagsInput, current: Dict[str, Any] =
     return {"ok": True, "flags": data.flags}
 
 @router.post("/settings/maintenance")
-async def toggle_maintenance_mode(data: MaintenanceModeInput, current: Dict[str, Any] = Depends(require_admin)):
+def toggle_maintenance_mode(data: MaintenanceModeInput, current: Dict[str, Any] = Depends(require_admin)):
     val = json.dumps({"enabled": data.enabled, "reason": data.reason or ""})
     run("UPDATE system_config SET value = ?, updated_at = ? WHERE config_key = 'maintenance_mode'", val, now_iso())
     log_audit(
@@ -1983,7 +2070,7 @@ async def toggle_maintenance_mode(data: MaintenanceModeInput, current: Dict[str,
 # ==============================================================================
 
 @router.get("/activity")
-async def list_activity(
+def list_activity(
     merchant_id: Optional[int] = Query(None),
     limit: int = Query(50, ge=1, le=200),
     current: Dict[str, Any] = Depends(require_admin)
@@ -2032,7 +2119,7 @@ async def list_activity(
     return {"activity": results}
 
 @router.get("/stats")
-async def get_system_stats(current: Dict[str, Any] = Depends(require_admin)):
+def get_system_stats(current: Dict[str, Any] = Depends(require_admin)):
     def get_supabase_status():
         import os
         from app.db.session import is_postgres
@@ -2062,7 +2149,7 @@ async def get_system_stats(current: Dict[str, Any] = Depends(require_admin)):
     }
 
 @router.post("/switch-tenant")
-async def switch_tenant(data: SwitchTenantInput, current: Dict[str, Any] = Depends(require_admin)):
+def switch_tenant(data: SwitchTenantInput, current: Dict[str, Any] = Depends(require_admin)):
     session_token = current["session"]["token"]
     admin_user = current["user"]
 
@@ -2095,7 +2182,7 @@ async def switch_tenant(data: SwitchTenantInput, current: Dict[str, Any] = Depen
     }
 
 @router.post("/create-tenant")
-async def create_new_tenant(data: CreateTenantInput, current: Dict[str, Any] = Depends(require_admin)):
+def create_new_tenant(data: CreateTenantInput, current: Dict[str, Any] = Depends(require_admin)):
     if not data.name.strip():
         raise HTTPException(status_code=400, detail="Merchant name required")
     if not data.owner_email.strip():
@@ -2107,7 +2194,7 @@ async def create_new_tenant(data: CreateTenantInput, current: Dict[str, Any] = D
 
     m_id = create_merchant({
         "name": data.name.strip(),
-        "currency": data.currency or "BDT",
+        "currency": data.currency or "USD",
     })
 
     owner_id = create_user(m_id, {
@@ -2143,7 +2230,7 @@ async def create_new_tenant(data: CreateTenantInput, current: Dict[str, Any] = D
     }
 
 @router.post("/tenants/{tenant_id}/pause")
-async def pause_tenant(
+def pause_tenant(
     tenant_id: int, 
     data: Optional[PauseTenantInput] = None, 
     current: Dict[str, Any] = Depends(require_admin)
@@ -2173,7 +2260,7 @@ async def pause_tenant(
     }
 
 @router.post("/tenants/{tenant_id}/resume")
-async def resume_tenant(
+def resume_tenant(
     tenant_id: int, 
     current: Dict[str, Any] = Depends(require_admin)
 ):

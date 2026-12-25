@@ -2,6 +2,40 @@
 
 import React, { useState } from 'react';
 import { User } from '@/types';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowUpRight,
+  BarChart3,
+  Bot,
+  Building2,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  CreditCard,
+  FileCheck,
+  LayoutDashboard,
+  LifeBuoy,
+  LogOut,
+  Megaphone,
+  Menu,
+  MessageSquare,
+  Package,
+  Plug,
+  Receipt,
+  ScanBarcode,
+  Settings,
+  Shield,
+  Sliders,
+  Sparkles,
+  SquareCheckBig,
+  Store,
+  Truck,
+  Users,
+  Wallet,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 
 interface StoreOption {
   id: number;
@@ -19,6 +53,8 @@ interface SidebarProps {
   storesCount?: number;
   planLabel?: string;
   attentionCount: number;
+  openOrdersCount?: number;
+  deliveryPct?: number;
   liveStatus: 'connected' | 'connecting' | 'offline';
   onSignOut: () => void;
   onOpenWhatsApp?: () => void;
@@ -26,7 +62,57 @@ interface SidebarProps {
   onSwitchStore?: (storeId: number) => void;
   mobileOpen?: boolean;
   onMobileClose?: () => void;
+  onMobileOpen?: () => void;
 }
+
+interface NavItemConfig {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  badge?: number | null;
+  dot?: boolean;
+}
+
+function FernlyLeafLogo({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 32 32"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={3.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3.5" y="3.5" width="25" height="25" rx="8.5" />
+      <path d="M16 23.5v-9" />
+      <path d="M16 16c0-4.2 2.9-6.9 7-6.9 0 4.2-2.9 6.9-7 6.9Z" />
+      <path d="M16 19c0-3.3-2.3-5.4-5.6-5.4 0 3.3 2.3 5.4 5.6 5.4Z" />
+    </svg>
+  );
+}
+
+const CLIENT_TABS = [
+  'dashboard',
+  'ads',
+  'attention',
+  'orders',
+  'calendar',
+  'ai_assistant',
+  'settlements',
+  'products',
+  'inventory',
+  'suppliers',
+  'expenses',
+  'money',
+  'reports',
+  'pos',
+  'integrations',
+  'whatsapp',
+  'team',
+  'settings',
+];
 
 export function Sidebar({
   currentTab,
@@ -37,351 +123,440 @@ export function Sidebar({
   storesCount,
   planLabel,
   attentionCount,
+  openOrdersCount = 0,
+  deliveryPct = 0,
   liveStatus,
   onSignOut,
   onOpenTenantSwitcher,
   onSwitchStore,
   mobileOpen = false,
   onMobileClose,
+  onMobileOpen,
 }: SidebarProps) {
   const [storeMenuOpen, setStoreMenuOpen] = useState(false);
   const role = user?.role || 'agency_owner';
   const isAdminOrSuper = role === 'super_admin' || role === 'admin';
-  const isAdminConsole = currentTab.startsWith('admin_') || currentTab === 'users_overview' || (role === 'super_admin' && !['dashboard', 'attention', 'orders', 'settlements', 'products', 'inventory', 'suppliers', 'expenses', 'reports', 'pos', 'integrations', 'whatsapp', 'team', 'settings'].includes(currentTab));
+  const isAdminConsole =
+    currentTab.startsWith('admin_') ||
+    currentTab === 'users_overview' ||
+    (role === 'super_admin' && !CLIENT_TABS.includes(currentTab));
 
   const activeStoreName = merchantName || 'Store Account';
-  const displayPlan = planLabel || (role === 'agency_owner' ? 'OWNER' : 'GROWTH');
+  const displayPlan = planLabel || (role === 'agency_owner' || role === 'owner' ? 'OWNER' : role.toUpperCase());
   const countOfStores = storesCount || (stores.length > 0 ? stores.length : 1);
 
-  // Accounting Navigation Links (Pure typography, zero icons)
-  const navItemsAccounting = [
-    { id: 'dashboard', label: 'Dashboard' },
-    { id: 'ads', label: 'Ads' },
-    { id: 'attention', label: 'Needs attention', badge: attentionCount > 0 ? attentionCount : null },
-    { id: 'orders', label: 'Orders' },
-    { id: 'settlements', label: 'Courier settlements' },
-    { id: 'products', label: 'Inventory' },
-    { id: 'suppliers', label: 'Suppliers & purchases' },
-    { id: 'expenses', label: 'Expenses' },
-    { id: 'reports', label: 'Reports' },
-    { id: 'pos', label: 'POS / offline store' },
+  const navItemsMenu: NavItemConfig[] = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'orders', label: 'Orders', icon: SquareCheckBig, badge: openOrdersCount > 0 ? openOrdersCount : null },
+    { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+    { id: 'ai_assistant', label: 'AI Assistant', icon: Sparkles },
+    { id: 'attention', label: 'Needs attention', icon: AlertTriangle, badge: attentionCount > 0 ? attentionCount : null },
+    { id: 'reports', label: 'Analytics', icon: BarChart3 },
+    { id: 'settlements', label: 'Settlements', icon: Truck },
+    { id: 'products', label: 'Inventory', icon: Package },
+    { id: 'suppliers', label: 'Suppliers', icon: Store },
+    { id: 'expenses', label: 'Expenses', icon: Receipt },
+    { id: 'money', label: 'Money & cash', icon: Wallet },
+    { id: 'ads', label: 'Ads spend', icon: Megaphone },
+    { id: 'pos', label: 'POS / offline', icon: ScanBarcode },
   ];
 
-  // Workspace Navigation Links (Pure typography, zero icons)
-  const navItemsWorkspace = [
-    { id: 'integrations', label: 'Integrations' },
-    { id: 'whatsapp', label: 'WhatsApp assistant' },
-    { id: 'team', label: 'Team & roles' },
-    { id: 'settings', label: 'Settings' },
+  const navItemsGeneral: NavItemConfig[] = [
+    { id: 'integrations', label: 'Integrations', icon: Plug },
+    { id: 'whatsapp', label: 'WhatsApp AI', icon: MessageSquare },
+    { id: 'team', label: 'Team & roles', icon: Users },
+    { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
-  // Super Admin Navigation Sections (Matching Nirvul360 Admin Panel.pdf)
-  const navSectionsAdmin = [
+  const navSectionsAdmin: { title: string; items: NavItemConfig[] }[] = [
     {
-      title: 'PLATFORM',
+      title: 'Platform',
       items: [
-        { id: 'admin_overview', label: 'Overview' },
-        { id: 'admin_tenants', label: 'Tenants' },
-        { id: 'admin_users', label: 'Users & sessions' },
-        { id: 'admin_exceptions', label: 'Exception overview', badge: attentionCount > 0 ? attentionCount : null },
+        { id: 'admin_overview', label: 'Overview', icon: LayoutDashboard },
+        { id: 'admin_tenants', label: 'Tenants', icon: Building2 },
+        { id: 'admin_users', label: 'Users & sessions', icon: Users },
+        { id: 'admin_exceptions', label: 'Exception overview', icon: AlertTriangle, badge: attentionCount > 0 ? attentionCount : null },
       ],
     },
     {
-      title: 'REVENUE',
+      title: 'Revenue',
+      items: [{ id: 'admin_billing', label: 'Billing & plans', icon: CreditCard }],
+    },
+    {
+      title: 'Operations',
       items: [
-        { id: 'admin_billing', label: 'Billing & plans' },
+        { id: 'admin_jobs', label: 'Job & queue monitor', icon: Activity, dot: true },
+        { id: 'admin_integrations', label: 'Integration health', icon: Plug },
+        { id: 'admin_audit', label: 'Audit log', icon: FileCheck },
       ],
     },
     {
-      title: 'OPERATIONS',
+      title: 'Control',
       items: [
-        { id: 'admin_jobs', label: 'Job & queue monitor', dot: true },
-        { id: 'admin_integrations', label: 'Integration health' },
-        { id: 'admin_audit', label: 'Audit log' },
-      ],
-    },
-    {
-      title: 'CONTROL',
-      items: [
-        { id: 'admin_ai', label: 'AI control' },
-        { id: 'admin_support', label: 'Support' },
-        { id: 'admin_settings', label: 'System settings' },
+        { id: 'admin_ai', label: 'AI control', icon: Bot },
+        { id: 'admin_support', label: 'Support', icon: LifeBuoy },
+        { id: 'admin_settings', label: 'System settings', icon: Sliders },
       ],
     },
   ];
 
   const initials = user?.name
-    ? user.name.split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase()
+    ? user.name
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((n) => n[0].toUpperCase())
+        .join('')
     : 'U';
 
-  const defaultStoresList: StoreOption[] = stores.length > 0 ? stores : [
-    { id: 1, name: activeStoreName, plan: displayPlan, is_active: true },
-  ];
+  const defaultStoresList: StoreOption[] =
+    stores.length > 0 ? stores : [{ id: 1, name: activeStoreName, plan: displayPlan, is_active: true }];
+
+  const clampedDeliveryPct = Math.max(0, Math.min(100, Math.round(deliveryPct)));
+
+  const renderNavItem = (item: NavItemConfig, activeOverride?: boolean) => {
+    const isActive = activeOverride ?? currentTab === item.id;
+    const Icon = item.icon;
+    return (
+      <li key={item.id} className="relative">
+        {isActive && (
+          <span
+            aria-hidden="true"
+            className="absolute -left-5 top-1/2 h-7 w-[5px] -translate-y-1/2 rounded-r-[5px] bg-[var(--fy-700)]"
+          />
+        )}
+        <button
+          type="button"
+          onClick={() => onTabChange(item.id)}
+          aria-current={isActive ? 'page' : undefined}
+          className={`fy-focus relative flex w-full items-center gap-2.5 rounded-[12px] px-2.5 py-1.5 text-[13.5px] transition-colors ${
+            isActive
+              ? 'font-semibold text-foreground bg-card border border-border/50 shadow-[0_1px_2px_rgb(19_26_21/0.04)]'
+              : 'font-medium text-muted-foreground border border-transparent hover:text-foreground hover:bg-card/65'
+          }`}
+        >
+          <Icon
+            className={`h-[18px] w-[18px] shrink-0 transition-colors ${
+              isActive ? 'text-[var(--fy-mark)]' : 'text-[var(--fy-hatch)]'
+            }`}
+            strokeWidth={isActive ? 2.1 : 1.75}
+            aria-hidden="true"
+          />
+          <span className="truncate">{item.label}</span>
+          {item.badge ? (
+            <span
+              className={`ml-auto rounded-full px-2 py-[1px] text-[11px] font-semibold ${
+                item.id === 'attention' || item.id === 'admin_exceptions'
+                  ? 'bg-[var(--fy-amber-bg)] text-[var(--fy-amber)]'
+                  : 'bg-[var(--fy-soft)] text-[var(--fy-strong)]'
+              }`}
+            >
+              {item.badge}
+            </span>
+          ) : item.dot ? (
+            <span className="ml-auto h-2 w-2 rounded-full bg-[var(--fy-rose)] shrink-0" />
+          ) : null}
+        </button>
+      </li>
+    );
+  };
 
   return (
     <>
-      {/* Mobile Backdrop */}
       {mobileOpen && (
         <div
           onClick={onMobileClose}
-          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 lg:hidden transition-opacity"
+          className="no-print fixed inset-0 z-40 bg-black/45 backdrop-blur-sm lg:hidden transition-opacity"
         />
       )}
 
       <aside
-        className={`fixed lg:sticky top-0 left-0 h-screen w-72 bg-[#062E1F] border-r border-[#0A3725] flex flex-col justify-between shrink-0 select-none text-white z-50 transition-transform duration-300 ease-in-out ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        aria-label="Primary navigation"
+        className={`no-print fixed lg:static top-2.5 bottom-2.5 left-2.5 lg:top-auto lg:bottom-auto lg:left-auto z-50 flex w-[264px] shrink-0 select-none flex-col rounded-[26px] bg-muted border border-border/60 shadow-[var(--fy-shadow)] transition-[transform,visibility] duration-300 ease-in-out lg:h-full ${
+          mobileOpen
+            ? 'translate-x-0 visible pointer-events-auto'
+            : '-translate-x-[120%] invisible pointer-events-none lg:translate-x-0 lg:visible lg:pointer-events-auto'
         }`}
       >
-        {/* Top Header & Navigation */}
-        <div className="p-5 pb-0 flex flex-col gap-5 overflow-y-auto">
-          {/* Brand Header */}
-          <div className="flex items-center justify-between px-1 pt-1">
+        {/* Brand Header */}
+        <div className="flex items-center justify-between px-5 pt-5 pb-3">
+          <button
+            type="button"
+            onClick={() => onTabChange(isAdminConsole ? 'admin_overview' : 'dashboard')}
+            className="fy-focus flex items-center gap-2.5 rounded-xl text-left"
+          >
+            <FernlyLeafLogo className="h-[34px] w-[34px] text-[var(--fy-mark)] shrink-0" />
             <div className="flex flex-col">
-              <span className="text-xl font-bold tracking-tight text-white leading-tight">
-                nirvul360
+              <span className="text-[21px] font-bold leading-none tracking-[-0.03em] text-foreground">
+                Clearbook
               </span>
-              <span className="text-sm text-[#7FA992] font-normal leading-tight mt-0.5">
-                {isAdminConsole ? 'Super admin console' : 'Automated accounting'}
+              <span className="text-[11.5px] font-medium text-muted-foreground mt-0.5">
+                {isAdminConsole ? 'Super admin console' : 'Commerce & books'}
               </span>
             </div>
-            {/* Mobile close button */}
-            <button
-              onClick={onMobileClose}
-              className="lg:hidden p-1.5 rounded-lg bg-[#0B3828] text-[#8CAFA0] hover:text-white transition"
-              title="Close menu"
-            >
-              ✕
-            </button>
-          </div>
+          </button>
 
-        {/* Store / Platform Header Card */}
-        {isAdminConsole ? (
-          <div className="bg-[#0B3828] border border-[#124B33] rounded-2xl p-3.5 flex flex-col gap-2 shadow-xs">
-            <span className="text-base font-semibold text-white">Nirvul360 Platform</span>
-            <div className="flex items-center justify-between text-xs text-[#7FA992]">
-              <span className="text-xs font-bold px-2 py-0.5 rounded bg-[#D97706] text-white uppercase tracking-wider">
-                SUPER ADMIN
-              </span>
-              <span className="text-xs font-medium text-[#A3C9B8]">Multi-tenant control</span>
-            </div>
-          </div>
-        ) : (
-          <div className="relative">
-            <div
-              onClick={() => setStoreMenuOpen(!storeMenuOpen)}
-              className="bg-[#0B3828] border border-[#124B33] rounded-2xl p-3.5 cursor-pointer hover:border-[#1E754E] transition flex flex-col gap-2 shadow-xs"
-            >
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-base font-semibold text-white truncate max-w-[150px]">
-                  {activeStoreName}
-                </span>
-                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#166534] text-white uppercase border border-[#22C55E]/30 tracking-wider shrink-0">
-                  {displayPlan}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-sm text-[#7FA992]">
-                <span className="flex items-center gap-1 font-medium">
-                  {countOfStores} {countOfStores === 1 ? 'store' : 'stores'} <span className="text-xs">▾</span>
-                </span>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      liveStatus === 'connected' ? 'bg-[#22C55E] animate-pulse' : 'bg-[#7FA992]'
-                    }`}
-                  />
-                  <span className="text-xs capitalize font-medium">{liveStatus}</span>
-                </div>
-              </div>
-            </div>
+          <button
+            type="button"
+            onClick={onMobileClose}
+            className="fy-focus lg:hidden h-9 w-9 rounded-full bg-card border border-border text-foreground flex items-center justify-center"
+            title="Close menu"
+            aria-label="Close menu"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
 
-            {/* Store Switcher Dropdown */}
-            {storeMenuOpen && (
-              <div className="absolute top-full left-0 right-0 mt-1.5 bg-[#0B3828] border border-[#124B33] rounded-2xl shadow-xl p-2.5 z-50 flex flex-col gap-1.5">
-                <span className="text-xs uppercase font-bold text-[#6E9E85] tracking-wider px-2 py-1">
-                  Your Stores ({defaultStoresList.length})
-                </span>
-                {defaultStoresList.map((st) => (
-                  <button
-                    key={st.id}
-                    onClick={() => {
-                      setStoreMenuOpen(false);
-                      if (onSwitchStore) onSwitchStore(st.id);
-                    }}
-                    className={`flex items-center justify-between w-full px-3 py-2 rounded-xl text-sm transition ${
-                      st.name === activeStoreName
-                        ? 'bg-[#166534] text-white font-medium'
-                        : 'text-[#8CAFA0] hover:bg-[#124B33] hover:text-white'
-                    }`}
-                  >
-                    <span className="truncate">{st.name}</span>
-                    {st.name === activeStoreName ? (
-                      <span className="text-white text-sm">✓</span>
-                    ) : (
-                      <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-[#062E1F] text-[#6E9E85]">
-                        {st.plan || 'STORE'}
-                      </span>
-                    )}
-                  </button>
-                ))}
-                {isAdminOrSuper && onOpenTenantSwitcher && (
-                  <button
-                    onClick={() => {
-                      setStoreMenuOpen(false);
-                      onOpenTenantSwitcher();
-                    }}
-                    className="mt-1 pt-2 border-t border-[#124B33] text-xs font-semibold text-[#CAE4D8] hover:text-white px-2 py-1 text-left"
-                  >
-                    Switch tenant (Admin) ↗
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Navigation Sections */}
-        <div className="flex flex-col gap-5 pt-1">
+        {/* Store / Platform Card */}
+        <div className="px-4 pb-3">
           {isAdminConsole ? (
-            /* Super Admin Navigation */
+            <div className="rounded-[18px] bg-card border border-border p-3 flex flex-col gap-1 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  Live control
+                </span>
+                <span className="rounded-full bg-[var(--fy-amber-bg)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--fy-amber)] flex items-center gap-1">
+                  <Shield className="w-3 h-3" />
+                  Super Admin
+                </span>
+              </div>
+              <span className="text-[14.5px] font-semibold text-foreground tracking-tight">
+                Clearbook Platform
+              </span>
+              <span className="text-[11.5px] text-muted-foreground">Multi-tenant accounting &amp; ops</span>
+            </div>
+          ) : (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setStoreMenuOpen((o) => !o)}
+                className="fy-focus w-full text-left rounded-[18px] bg-card border border-border p-3 hover:border-[var(--fy-line)] transition flex flex-col gap-1.5 shadow-sm"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[14.5px] font-semibold text-foreground truncate">{activeStoreName}</span>
+                  <span className="rounded-full bg-[var(--fy-soft)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--fy-text)] shrink-0">
+                    {displayPlan}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[12px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1 font-medium">
+                    {countOfStores} {countOfStores === 1 ? 'store' : 'stores'}
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-medium capitalize">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        liveStatus === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground'
+                      }`}
+                    />
+                    {liveStatus}
+                  </span>
+                </div>
+              </button>
+
+              {storeMenuOpen && (
+                <div className="absolute top-full left-0 right-0 mt-1.5 z-50 rounded-[18px] bg-card p-2 shadow-[var(--fy-pop)] flex flex-col gap-1">
+                  <span className="text-[10.5px] uppercase font-bold text-muted-foreground tracking-wider px-2.5 py-1">
+                    Your stores ({defaultStoresList.length})
+                  </span>
+                  {defaultStoresList.map((st) => (
+                    <button
+                      type="button"
+                      key={st.id}
+                      onClick={() => {
+                        setStoreMenuOpen(false);
+                        onSwitchStore?.(st.id);
+                      }}
+                      className={`flex items-center justify-between w-full px-3 py-2 rounded-[12px] text-[13px] transition ${
+                        st.name === activeStoreName
+                          ? 'bg-[var(--fy-soft)] text-[var(--fy-strong)] font-semibold'
+                          : 'text-foreground hover:bg-muted'
+                      }`}
+                    >
+                      <span className="truncate">{st.name}</span>
+                      {st.name === activeStoreName ? (
+                        <Check className="w-4 h-4 text-[var(--fy-mark)] shrink-0" />
+                      ) : (
+                        <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                          {st.plan || 'STORE'}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                  {isAdminOrSuper && onOpenTenantSwitcher && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStoreMenuOpen(false);
+                        onOpenTenantSwitcher();
+                      }}
+                      className="mt-1 pt-2 border-t border-border text-[12px] font-semibold text-[var(--fy-text)] hover:underline px-2.5 py-1 text-left flex items-center justify-between"
+                    >
+                      <span>Switch tenant (Admin)</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Scrollable Navigation Sections */}
+        <div className="fy-scroll flex-1 overflow-y-auto px-5 py-1 flex flex-col gap-4">
+          {isAdminConsole ? (
             navSectionsAdmin.map((sec) => (
               <div key={sec.title}>
-                <span className="text-xs font-semibold text-[#6E9E85] uppercase tracking-wider px-3 pb-1.5 block">
+                <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--fy-faint)]">
                   {sec.title}
-                </span>
-                <div className="flex flex-col gap-1">
-                  {sec.items.map((item: any) => {
-                    const isActive = currentTab === item.id || (item.id === 'admin_overview' && currentTab === 'admin_cockpit') || (item.id === 'admin_users' && currentTab === 'users_overview');
-                    return (
-                      <button
-                        key={item.id}
-                        onClick={() => onTabChange(item.id)}
-                        className={`flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl text-sm transition ${
-                          isActive
-                            ? 'bg-[#166534] text-white font-semibold'
-                            : 'text-[#8CAFA0] hover:text-white hover:bg-[#0B3B28] font-normal'
-                        }`}
-                      >
-                        <span className="truncate">{item.label}</span>
-                        {isActive ? (
-                          <span className="w-2 h-2 rounded-full bg-white shrink-0 ml-2" />
-                        ) : item.badge ? (
-                          <span className="bg-[#F6D089] text-[#451A03] text-xs font-bold px-2.5 py-0.5 rounded-full shrink-0 ml-2">
-                            {item.badge}
-                          </span>
-                        ) : item.dot ? (
-                          <span className="w-2 h-2 rounded-full bg-[#EF4444] shrink-0 ml-2" />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
+                </p>
+                <ul className="space-y-0.5">
+                  {sec.items.map((item) =>
+                    renderNavItem(
+                      item,
+                      currentTab === item.id ||
+                        (item.id === 'admin_overview' && currentTab === 'admin_cockpit') ||
+                        (item.id === 'admin_users' && currentTab === 'users_overview')
+                    )
+                  )}
+                </ul>
               </div>
             ))
           ) : (
-            /* Client Store Navigation */
             <>
-              {/* Section: ACCOUNTING */}
               <div>
-                <span className="text-xs font-semibold text-[#6E9E85] uppercase tracking-wider px-3 pb-1.5 block">
-                  ACCOUNTING
-                </span>
-                <div className="flex flex-col gap-1">
-                  {navItemsAccounting.map((item) => {
-                    const isActive = currentTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        onClick={() => onTabChange(item.id)}
-                        className={`flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl text-sm transition ${
-                          isActive
-                            ? 'bg-[#166534] text-white font-semibold'
-                            : 'text-[#8CAFA0] hover:text-white hover:bg-[#0B3B28] font-normal'
-                        }`}
-                      >
-                        <span>{item.label}</span>
-                        {isActive ? (
-                          <span className="w-2 h-2 rounded-full bg-white shrink-0 ml-2" />
-                        ) : item.badge ? (
-                          <span className="bg-[#F6D089] text-[#451A03] text-xs font-bold px-2.5 py-0.5 rounded-full shrink-0 ml-2">
-                            {item.badge}
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
+                <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--fy-faint)]">
+                  Menu
+                </p>
+                <ul className="space-y-0.5">{navItemsMenu.map((item) => renderNavItem(item))}</ul>
               </div>
 
-              {/* Section: WORKSPACE */}
               <div>
-                <span className="text-xs font-semibold text-[#6E9E85] uppercase tracking-wider px-3 pb-1.5 block">
-                  WORKSPACE
-                </span>
-                <div className="flex flex-col gap-1">
-                  {navItemsWorkspace.map((item) => {
-                    const isActive = currentTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        onClick={() => onTabChange(item.id)}
-                        className={`flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl text-sm transition ${
-                          isActive
-                            ? 'bg-[#166534] text-white font-semibold'
-                            : 'text-[#8CAFA0] hover:text-white hover:bg-[#0B3B28] font-normal'
-                        }`}
-                      >
-                        <span>{item.label}</span>
-                        {isActive ? (
-                          <span className="w-2 h-2 rounded-full bg-white shrink-0 ml-2" />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
+                <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--fy-faint)]">
+                  General
+                </p>
+                <ul className="space-y-0.5">{navItemsGeneral.map((item) => renderNavItem(item))}</ul>
               </div>
             </>
           )}
         </div>
-      </div>
 
-      {/* User Profile Footer */}
-      <div className="p-4 bg-[#062E1F] border-t border-[#0A3725] flex flex-col gap-2.5">
-        <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#0B3B28] text-white font-bold text-sm flex items-center justify-center border border-[#14532D] shrink-0">
-              {initials}
+        {/* Fernly Organic Swirl Summary Card + Account Footer */}
+        <div className="p-4 pt-2 flex flex-col gap-3">
+          {!isAdminConsole && (
+            <div className="fy-swirl rounded-[18px] p-4 hidden sm:block">
+              <div className="flex items-center justify-between text-[10.5px] uppercase tracking-[0.09em] text-white/70 font-semibold">
+                <span>Fulfillment</span>
+                <span>{openOrdersCount} active</span>
+              </div>
+              <p className="mt-1.5 text-[15px] font-semibold leading-snug text-white">
+                {clampedDeliveryPct}% Delivery Rate
+              </p>
+              <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/20">
+                <span
+                  className="block h-full rounded-full bg-[#9be2bc] transition-all duration-700"
+                  style={{ width: `${clampedDeliveryPct}%` }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => onTabChange('orders')}
+                className="fy-focus fy-primary mt-3 w-full rounded-full py-2 text-[13px] font-semibold text-white inline-flex items-center justify-center gap-1.5 shadow-sm"
+              >
+                <span>Open Orders Board</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <div className="flex flex-col min-w-0">
-              <span className="text-sm font-semibold text-white truncate leading-tight">
-                {user?.name || (isAdminConsole ? 'Platform Admin' : 'User')}
-              </span>
-              <span className="text-xs text-[#8CAFA0] font-normal leading-tight capitalize mt-0.5">
-                {isAdminConsole ? 'Super admin' : user?.role_label || (role === 'agency_owner' ? 'Owner' : role)}
-              </span>
+          )}
+
+          {isAdminOrSuper && (
+            <button
+              type="button"
+              onClick={() => onTabChange(isAdminConsole ? 'dashboard' : 'admin_overview')}
+              className="fy-focus fy-ghost w-full rounded-full py-2 px-3.5 text-[12.5px] font-semibold flex items-center justify-between transition"
+            >
+              <span>{isAdminConsole ? 'Store Dashboard' : 'Super Admin Console'}</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          <div className="flex items-center justify-between gap-2 rounded-[16px] bg-card border border-border px-2.5 py-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className="h-8 w-8 rounded-full flex items-center justify-center text-[11px] font-bold text-[#131a15] shrink-0"
+                style={{ background: '#f4c9b4' }}
+              >
+                {initials}
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-[12.5px] font-semibold text-foreground truncate leading-tight">
+                  {user?.name || (isAdminConsole ? 'Platform Admin' : 'User')}
+                </span>
+                <span className="text-[11px] text-muted-foreground capitalize truncate leading-tight mt-0.5">
+                  {isAdminConsole ? 'Super admin' : user?.role_label || (role === 'agency_owner' ? 'Owner' : role)}
+                </span>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={onSignOut}
+              title="Sign out"
+              aria-label="Sign out"
+              className="fy-focus h-8 w-8 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            onClick={onSignOut}
-            title="Sign out"
-            className="p-1.5 text-[#8CAFA0] hover:text-white hover:bg-[#0B3B28] rounded-xl transition text-xs font-medium"
-          >
-            Sign out
-          </button>
         </div>
+      </aside>
 
-        {/* Console / Store Switcher Link */}
-        {isAdminOrSuper && (
-          <button
-            onClick={() => onTabChange(isAdminConsole ? 'dashboard' : 'admin_overview')}
-            className="w-full py-2 px-3 rounded-xl bg-[#0B3B28] hover:bg-[#124B33] text-xs font-semibold text-[#8CAFA0] hover:text-white flex items-center justify-between transition border border-[#124B33]"
-          >
-            <span>{isAdminConsole ? 'View Store Dashboard' : 'Super Admin Console'}</span>
-            <span>↗</span>
-          </button>
-        )}
-      </div>
-    </aside>
+      {/* Mobile Floating Pill TabBar (Fernly signature) */}
+      {!isAdminConsole && (
+        <nav
+          aria-label="Mobile quick tabs"
+          className="no-print pointer-events-none fixed inset-x-0 bottom-3 z-40 flex justify-center px-3 lg:hidden"
+        >
+          <ul className="pointer-events-auto grid w-full max-w-[360px] grid-cols-4 gap-1 rounded-full bg-card p-1.5 shadow-[0_0_0_1px_hsl(var(--border)),0_18px_40px_-14px_rgb(19_26_21/0.35)]">
+            {[
+              { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+              { id: 'orders', label: 'Orders', icon: SquareCheckBig, badge: openOrdersCount },
+              { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+              { id: '__menu__', label: 'More', icon: Menu, badge: attentionCount },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = item.id !== '__menu__' && currentTab === item.id;
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => (item.id === '__menu__' ? onMobileOpen?.() : onTabChange(item.id))}
+                    className={`fy-focus relative flex w-full flex-col items-center justify-center gap-0.5 rounded-full py-1.5 text-[11px] transition-colors ${
+                      active ? 'font-semibold text-[var(--fy-strong)]' : 'font-medium text-muted-foreground'
+                    }`}
+                  >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-full bg-[var(--fy-soft)]"
+                      />
+                    )}
+                    <span className="relative z-10 inline-grid">
+                      <Icon className="h-[18px] w-[18px]" strokeWidth={active ? 2.1 : 1.75} />
+                      {item.badge && item.badge > 0 ? (
+                        <span className="absolute -right-3 -top-1 rounded-full bg-[var(--fy-950)] px-1 text-[9px] font-bold leading-[14px] text-white">
+                          {item.badge}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="relative z-10">{item.label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      )}
     </>
   );
 }

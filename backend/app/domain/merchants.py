@@ -8,7 +8,7 @@ import json
 from typing import Dict, Any, List, Optional
 from app.db.session import insert, update, one, all, tx, run
 from app.lib.dates import now_iso
-from app.lib.money import to_poisha
+from app.lib.money import to_poisha, DEFAULT_CURRENCY, normalize_currency, currency_symbol
 from app.domain.roles import ROLES
 
 DEFAULT_INTEGRATIONS = {
@@ -43,6 +43,7 @@ DEFAULT_INTEGRATIONS = {
 }
 
 DEFAULT_SETTINGS = {
+    'currency': DEFAULT_CURRENCY,
     'stuck_parcel_threshold_days': 5,
     'unsettled_cod_window_days': 10,
     'duplicate_window_hours': 72,
@@ -65,10 +66,12 @@ def verify_password(password: str, hashed: str) -> bool:
 def create_merchant(data: Dict[str, Any]) -> int:
     name = data['name']
     api_key = f"gm_{secrets.token_hex(18)}"
+    cfg = dict(DEFAULT_SETTINGS)
+    cfg['currency'] = normalize_currency(data.get('currency'), default=DEFAULT_CURRENCY)
     merchant_id = insert('merchants', {
         'name': name,
         'api_key': api_key,
-        'settings': json.dumps(DEFAULT_SETTINGS),
+        'settings': json.dumps(cfg),
         'created_at': now_iso(),
     })
     return merchant_id
@@ -88,13 +91,42 @@ def get_settings(merchant_id: int) -> Dict[str, Any]:
     cfg = json.loads(raw) if isinstance(raw, str) else (raw or {})
     res = {**DEFAULT_SETTINGS, **cfg}
     res['integrations'] = {**DEFAULT_INTEGRATIONS, **(cfg.get('integrations') or {})}
+    cur = normalize_currency(
+        cfg.get('currency') or (cfg.get('business_profile') or {}).get('currency'),
+        default=DEFAULT_CURRENCY,
+    )
+    res['currency'] = cur
+    res['currency_symbol'] = currency_symbol(cur)
     return res
+
+def merchant_currency(merchant_id: int) -> str:
+    return get_settings(merchant_id).get('currency', DEFAULT_CURRENCY)
 
 def update_settings(merchant_id: int, patch: Dict[str, Any], actor: str = 'system') -> Dict[str, Any]:
     current = get_settings(merchant_id)
     merged = {**current, **patch}
+    if 'business_profile' in patch and isinstance(patch['business_profile'], dict):
+        merged_profile = {**(current.get('business_profile') or {}), **patch['business_profile']}
+        if merged_profile.get('currency'):
+            cur = normalize_currency(merged_profile['currency'], default=current.get('currency', DEFAULT_CURRENCY))
+            merged['currency'] = cur
+            merged_profile['currency'] = cur
+        merged['business_profile'] = merged_profile
+    if 'currency' in patch and patch['currency']:
+        cur = normalize_currency(patch['currency'], default=current.get('currency', DEFAULT_CURRENCY))
+        merged['currency'] = cur
+        prof = dict(merged.get('business_profile') or {})
+        prof['currency'] = cur
+        merged['business_profile'] = prof
+    merged['currency_symbol'] = currency_symbol(merged.get('currency'))
     if 'integrations' in patch:
-        merged['integrations'] = {**current['integrations'], **patch['integrations']}
+        merged_integ = dict(current.get('integrations') or {})
+        for k, v in (patch['integrations'] or {}).items():
+            if isinstance(v, dict) and isinstance(merged_integ.get(k), dict):
+                merged_integ[k] = {**merged_integ[k], **v}
+            else:
+                merged_integ[k] = v
+        merged['integrations'] = merged_integ
     update('merchants', merchant_id, {'settings': json.dumps(merged)})
     return merged
 

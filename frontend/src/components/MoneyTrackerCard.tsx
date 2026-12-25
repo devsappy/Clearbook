@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { formatTaka } from '@/lib/api';
+import { useCurrency } from '@/lib/currencyContext';
 import { InfoIcon } from './icons';
 
 interface MoneyTrackerCardProps {
@@ -23,6 +23,7 @@ interface MoneyTrackerCardProps {
  * sourced from the double-entry ledger. Profit and cash are never conflated.
  */
 export function MoneyTrackerCard({ cash, onOpenMoneyTab }: MoneyTrackerCardProps) {
+  const { formatMoney } = useCurrency();
   if (!cash) return null;
 
   const accounts = Array.isArray(cash.cash_accounts) ? cash.cash_accounts : [];
@@ -50,7 +51,7 @@ export function MoneyTrackerCard({ cash, onOpenMoneyTab }: MoneyTrackerCardProps
     {
       label: 'Stock value (on hand + in transit)',
       value: stock.total,
-      hint: `On hand ${formatTaka(stock.on_hand)} • In transit ${formatTaka(stock.in_transit)}${
+      hint: `On hand ${formatMoney(stock.on_hand)} • In transit ${formatMoney(stock.in_transit)}${
         stock.unvalued_units > 0 ? ` • ${stock.unvalued_units} units uncosted` : ''
       }`,
       tone: 'neutral' as const,
@@ -71,13 +72,13 @@ export function MoneyTrackerCard({ cash, onOpenMoneyTab }: MoneyTrackerCardProps
   };
 
   return (
-    <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col gap-4 sm:gap-5">
+    <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-4 sm:p-6 shadow-sm flex flex-col gap-4 sm:gap-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E5EAE7] pb-3 sm:pb-3.5">
         <div>
           <h3 className="text-base font-bold text-[#025033] tracking-tight">Where the money is</h3>
           <p className="text-xs sm:text-sm text-[#3A8067] font-medium mt-0.5">
-            Every taka tracked in the double-entry ledger — as of {cash.as_of}.
+            Every transaction tracked in the double-entry ledger — as of {cash.as_of}.
           </p>
         </div>
         <button
@@ -92,16 +93,16 @@ export function MoneyTrackerCard({ cash, onOpenMoneyTab }: MoneyTrackerCardProps
       {accounts.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
           {accounts.slice(0, 4).map((a) => (
-            <div key={a.id} className="bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3 sm:px-3.5 py-2.5 sm:py-3 flex flex-col gap-1 sm:gap-1.5 shadow-2xs">
+            <div key={a.id} className="bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3 sm:px-3.5 py-2.5 sm:py-3 flex flex-col gap-1 sm:gap-1.5 shadow-sm">
               <span className="text-[10px] sm:text-xs font-bold uppercase text-[#3A8067] tracking-wider">{a.kind}</span>
               <span className="text-xs sm:text-sm font-semibold text-[#025033] truncate leading-tight">{a.name}</span>
-              <span className="text-sm sm:text-base font-black text-[#025033] font-mono mt-0.5 break-all">{formatTaka(a.balance)}</span>
+              <span className="text-sm sm:text-base font-black text-[#025033] font-mono tabular-nums mt-0.5 break-all">{formatMoney(a.balance)}</span>
             </div>
           ))}
-          <div className="bg-[#025033] text-[#FFFFFF] rounded-xl px-3 sm:px-3.5 py-2.5 sm:py-3 flex flex-col gap-1 sm:gap-1.5 border border-[#00432C] shadow-2xs">
+          <div className="bg-[#025033] text-[#FFFFFF] rounded-xl px-3 sm:px-3.5 py-2.5 sm:py-3 flex flex-col gap-1 sm:gap-1.5 border border-[#00432C] shadow-sm">
             <span className="text-[10px] sm:text-xs font-bold uppercase text-[#CAE4D8] tracking-wider">Total cash</span>
             <span className="text-xs sm:text-sm font-semibold text-[#CAE4D8] truncate leading-tight">All accounts</span>
-            <span className="text-sm sm:text-base font-black text-[#FFFFFF] font-mono mt-0.5 break-all">{formatTaka(cash.cash_in_hand)}</span>
+            <span className="text-sm sm:text-base font-black text-[#FFFFFF] font-mono tabular-nums mt-0.5 break-all">{formatMoney(cash.cash_in_hand)}</span>
           </div>
         </div>
       )}
@@ -115,7 +116,7 @@ export function MoneyTrackerCard({ cash, onOpenMoneyTab }: MoneyTrackerCardProps
               <span className="text-[11px] sm:text-xs text-[#3A8067] truncate mt-0.5">{r.hint}</span>
             </div>
             <span className={`font-mono text-sm sm:text-base font-bold shrink-0 ${toneClasses[r.tone]} ${r.value < 0 ? 'opacity-80' : ''}`}>
-              {formatTaka(r.value)}
+              {formatMoney(r.value)}
             </span>
           </div>
         ))}
@@ -129,7 +130,7 @@ export function MoneyTrackerCard({ cash, onOpenMoneyTab }: MoneyTrackerCardProps
               <span className="font-medium text-[#3A8067] ml-1.5 sm:ml-2 text-[11px] sm:text-xs block sm:inline">(cash + held at couriers − supplier payables)</span>
             </span>
           </div>
-          <span className="font-mono text-sm sm:text-base font-black text-[#025033]">{formatTaka(cash.net_liquid)}</span>
+          <span className="font-mono text-sm sm:text-base font-black text-[#025033]">{formatMoney(cash.net_liquid)}</span>
         </div>
       </div>
     </div>

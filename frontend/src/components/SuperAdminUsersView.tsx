@@ -28,17 +28,19 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
   const [sortBy, setSortBy] = useState<'status' | 'name' | 'role' | 'recent'>('status');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [selectedUser, setSelectedUser] = useState<PlatformUser | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadUsersData = useCallback(async () => {
     setLoading(true);
     try {
+      setLoadError(null);
       const res = await api.get<PlatformUsersResponse>('/api/admin/users');
       setData(res);
       if (onRefreshParent) {
         onRefreshParent();
       }
-    } catch (err) {
-      console.error('Failed to load platform users:', err);
+    } catch (err: any) {
+      setLoadError(err?.message || 'Failed to load platform users telemetry');
     } finally {
       setLoading(false);
     }
@@ -231,7 +233,7 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
           <button
             onClick={loadUsersData}
             disabled={loading}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#05572F] hover:bg-[#00432C] text-[#FFFFFF] text-xs font-bold transition border border-[#3A8067] shadow-xs"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#05572F] hover:bg-[#00432C] text-[#FFFFFF] text-xs font-bold transition border border-[#3A8067] shadow-sm"
           >
             <RefreshIcon className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -240,10 +242,22 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
       </div>
 
       {/* 2. Platform User Metric KPI Cards */}
+      {loadError && (
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex items-center justify-between text-xs text-rose-900">
+          <span className="font-medium">{loadError}</span>
+          <button
+            type="button"
+            onClick={loadUsersData}
+            className="px-3 py-1.5 bg-white border border-rose-300 rounded-xl font-semibold hover:bg-rose-50"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         
         {/* Card 1: Total Platform Users */}
-        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
+        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-[#3A8067] uppercase tracking-wider">
               Total Platform Users
@@ -263,7 +277,7 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
         </div>
 
         {/* Card 2: Active Users Online */}
-        <div className="bg-[#FFFFFF] border border-[#CAE4D8] rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
+        <div className="bg-[#FFFFFF] border border-[#CAE4D8] rounded-2xl p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-[#025033] uppercase tracking-wider flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[#025033] animate-pulse" />
@@ -286,7 +300,7 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
         </div>
 
         {/* Card 3: Inactive / Offline Accounts */}
-        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
+        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-[#3A8067] uppercase tracking-wider">
               Offline / Inactive Users
@@ -305,7 +319,7 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
         </div>
 
         {/* Card 4: Hierarchy Role Breakdown */}
-        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
+        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-[#025033] uppercase tracking-wider">
               Role Distribution
@@ -343,7 +357,7 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
       </div>
 
       {/* 3. User Directory & Filter Controls */}
-      <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl shadow-2xs overflow-hidden flex flex-col">
+      <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl shadow-sm overflow-hidden flex flex-col">
         
         {/* Controls Bar */}
         <div className="p-5 border-b border-[#E5EAE7] flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-[#FAFCF9]">
@@ -354,7 +368,7 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
               onClick={() => setStatusFilter('all')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
                 statusFilter === 'all'
-                  ? 'bg-[#025033] text-[#FFFFFF] shadow-xs font-bold'
+                  ? 'bg-[#025033] text-[#FFFFFF] shadow-sm font-bold'
                   : 'text-[#3A8067] hover:text-[#025033] hover:bg-[#FFFFFF]'
               }`}
             >
@@ -364,7 +378,7 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
               onClick={() => setStatusFilter('active')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
                 statusFilter === 'active'
-                  ? 'bg-[#05572F] text-[#FFFFFF] shadow-xs font-bold'
+                  ? 'bg-[#05572F] text-[#FFFFFF] shadow-sm font-bold'
                   : 'text-[#025033] hover:bg-[#CAE4D8]/50'
               }`}
             >
@@ -375,7 +389,7 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
               onClick={() => setStatusFilter('inactive')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
                 statusFilter === 'inactive'
-                  ? 'bg-[#025033] text-[#FFFFFF] shadow-xs font-bold'
+                  ? 'bg-[#025033] text-[#FFFFFF] shadow-sm font-bold'
                   : 'text-[#3A8067] hover:text-[#025033] hover:bg-[#FFFFFF]'
               }`}
             >
@@ -659,7 +673,7 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
 
       {/* 5. User Details Modal / Drawer */}
       {selectedUser && (
-        <div className="fixed inset-0 bg-[#00432C]/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 bg-[#00432C]/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div
             className="bg-[#FFFFFF] rounded-3xl max-w-lg w-full border border-[#E5EAE7] shadow-2xl p-6 flex flex-col gap-5 animate-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
@@ -755,7 +769,7 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
             {/* Close Button */}
             <button
               onClick={() => setSelectedUser(null)}
-              className="w-full py-2.5 rounded-xl bg-[#025033] hover:bg-[#05572F] text-[#FFFFFF] text-xs font-bold transition shadow-xs"
+              className="w-full py-2.5 rounded-xl bg-[#025033] hover:bg-[#05572F] text-[#FFFFFF] text-xs font-bold transition shadow-sm"
             >
               Close Details
             </button>

@@ -27,7 +27,7 @@ export function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.post('/api/auth/login', {
+      const res = await api.post<{ ok?: boolean; user?: User }>('/api/auth/login', {
         email: email.trim(),
         password: password,
       });
@@ -42,7 +42,7 @@ export function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-xs p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-sm p-4">
       <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-3xl w-full max-w-md shadow-2xl p-6 flex flex-col gap-5">
         {/* Header */}
         <div className="flex items-center gap-3">
@@ -50,7 +50,7 @@ export function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) {
             <BoltIcon className="w-5 h-5 fill-current" />
           </div>
           <div className="flex flex-col">
-            <h2 className="text-base font-bold text-[#025033] leading-tight">nirvul360</h2>
+            <h2 className="text-base font-bold text-[#025033] leading-tight">Clearbook</h2>
             <span className="text-xs text-[#3A8067]">Sign in to your accounting workspace</span>
           </div>
         </div>
@@ -87,7 +87,7 @@ export function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-[#025033] text-[#FFFFFF] font-bold text-xs py-2.5 rounded-xl transition hover:bg-[#05572F] mt-1 shadow-xs"
+            className="w-full bg-[#025033] text-[#FFFFFF] font-bold text-xs py-2.5 rounded-xl transition hover:bg-[#05572F] mt-1 shadow-sm"
           >
             {loading ? 'Authenticating...' : 'Sign in with credentials'}
           </button>

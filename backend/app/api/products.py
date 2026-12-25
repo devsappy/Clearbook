@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 from app.api.auth import get_current_user, require_agency_owner
-from app.domain.roles import can_pause_product, can_view_cost_prices, can_view_margins
+from app.domain.roles import can_pause_product, can_view_cost_prices, can_view_margins, can_edit_stock
 from app.domain.products import (
     get_product, find_product, cost_at, stock_qty,
     upsert_product, set_price, missing_price_products
@@ -59,9 +59,10 @@ class BulkProductsInput(BaseModel):
     products: List[BulkProductRow]
 
 @router.get("")
-async def list_products(
+def list_products(
     missing: Optional[str] = None,
     q: Optional[str] = None,
+    source: Optional[str] = None,
     current: Dict[str, Any] = Depends(get_current_user)
 ):
     """
@@ -71,17 +72,22 @@ async def list_products(
     - selling price
     - stock on hand
     - gross margin %
+    - source and linked order origin references
     """
     m_id = current["merchantId"]
     t = today()
 
     sql = "SELECT * FROM products WHERE merchant_id = ?"
-    params = [m_id]
+    params: List[Any] = [m_id]
 
     if q:
         sql += " AND (lower(name) LIKE ? OR lower(COALESCE(sku, '')) LIKE ?)"
         q_wild = f"%{q.lower().strip()}%"
         params.extend([q_wild, q_wild])
+
+    if source and source != "all":
+        sql += " AND lower(COALESCE(source, 'manual')) = lower(?)"
+        params.append(source.strip())
 
     sql += " ORDER BY id DESC"
     products = all(sql, *params)
@@ -105,6 +111,40 @@ async def list_products(
         m_id
     )
     stock_by_prod = {sr['product_id']: int(sr['q']) for sr in stock_rows}
+
+    # Batch prefetch originating / linked order tags in 1 query
+    order_link_rows = all(
+        "SELECT oi.product_id, o.id AS order_id, o.external_id, o.consignment_id, "
+        "       o.courier, o.source AS order_source, o.order_date "
+        "FROM order_items oi "
+        "JOIN orders o ON o.id = oi.order_id "
+        "WHERE o.merchant_id = ? "
+        "ORDER BY o.id DESC",
+        m_id
+    )
+    orders_by_prod: Dict[int, List[Dict[str, Any]]] = {}
+    seen_orders_by_prod: Dict[int, set] = {}
+    couriers_by_prod: Dict[int, set] = {}
+    for row in order_link_rows:
+        pid = row["product_id"]
+        oid = row["order_id"]
+        seen = seen_orders_by_prod.setdefault(pid, set())
+        if oid in seen:
+            continue
+        seen.add(oid)
+        courier_val = (row.get("courier") or "").strip().lower()
+        if courier_val:
+            couriers_by_prod.setdefault(pid, set()).add(courier_val)
+        refs = orders_by_prod.setdefault(pid, [])
+        if len(refs) < 5:
+            label = (row.get("external_id") or "").strip() or (row.get("consignment_id") or "").strip() or f"ORD-{oid}"
+            refs.append({
+                "id": oid,
+                "label": label,
+                "courier": courier_val or None,
+                "source": row.get("order_source") or None,
+                "order_date": row.get("order_date") or None,
+            })
 
     role = current["user"]["role"]
     hide_cost = not can_view_cost_prices(role)
@@ -140,6 +180,9 @@ async def list_products(
             "image_url": p.get("image_url"),
             "external_id": p.get("external_id"),
             "source": p.get("source") or "manual",
+            "order_refs": orders_by_prod.get(p_id, []),
+            "order_count": len(seen_orders_by_prod.get(p_id, set())),
+            "origin_couriers": sorted(couriers_by_prod.get(p_id, set())),
             "margin": None if (hide_cost or hide_margin) else margin,
             "created_at": p.get("created_at"),
         })
@@ -150,7 +193,7 @@ async def list_products(
     return rows
 
 @router.post("")
-async def create_inventory_item(
+def create_inventory_item(
     data: CreateProductInput,
     current: Dict[str, Any] = Depends(get_current_user)
 ):
@@ -205,7 +248,7 @@ async def create_inventory_item(
     return {"ok": True, "id": p_id, "message": f"Inventory item '{data.name}' created successfully"}
 
 @router.patch("/{product_id}/status")
-async def toggle_product_status(
+def toggle_product_status(
     product_id: int,
     data: UpdateStatusInput,
     current: Dict[str, Any] = Depends(get_current_user)
@@ -251,7 +294,7 @@ async def toggle_product_status(
     return {"ok": True, "product_id": product_id, "active": data.active, "message": f"Product marked as {status_label}"}
 
 @router.patch("/{product_id}/price")
-async def update_product_price(
+def update_product_price(
     product_id: int,
     data: UpdatePriceInput,
     current: Dict[str, Any] = Depends(get_current_user)
@@ -262,6 +305,12 @@ async def update_product_price(
     """
     m_id = current["merchantId"]
     actor = current["actor"]
+    user_role = current["user"].get("role", "")
+    if not can_pause_product(user_role):
+        raise HTTPException(
+            status_code=403,
+            detail="Permission denied: Only Agency Owners, Owners, and Admins can edit product pricing."
+        )
     p = get_product(m_id, product_id)
 
     changes = {}
@@ -303,7 +352,7 @@ async def update_product_price(
     return {"ok": True, "product_id": product_id, "message": "Product pricing updated successfully"}
 
 @router.post("/{product_id}/stock")
-async def adjust_stock(
+def adjust_stock(
     product_id: int,
     data: AdjustStockInput,
     current: Dict[str, Any] = Depends(get_current_user)
@@ -313,6 +362,12 @@ async def adjust_stock(
     """
     m_id = current["merchantId"]
     actor = current["actor"]
+    user_role = current["user"].get("role", "")
+    if not can_edit_stock(user_role):
+        raise HTTPException(
+            status_code=403,
+            detail="Permission denied: Accountants are not authorized to adjust physical stock."
+        )
     p = get_product(m_id, product_id)
 
     insert("stock_movements", {
@@ -351,12 +406,18 @@ class StockAdjustmentInput(BaseModel):
     note: Optional[str] = None
 
 @router.get("/{product_id}/history")
-async def get_product_price_history(product_id: int, current: Dict[str, Any] = Depends(get_current_user)):
+def get_product_price_history(product_id: int, current: Dict[str, Any] = Depends(get_current_user)):
     """
     Returns dated FIFO purchase cost price history for product.
     Enriched with linked purchase batch and supplier.
     """
     m_id = current["merchantId"]
+    user_role = current["user"].get("role", "")
+    if not can_view_cost_prices(user_role):
+        raise HTTPException(
+            status_code=403,
+            detail="Permission denied: Cost price history is restricted to Owners and Admins."
+        )
     get_product(m_id, product_id)
     rows = all(
         "SELECT pph.id, pph.purchase_price, pph.effective_from, pph.source, pph.note, "
@@ -375,23 +436,24 @@ async def get_product_price_history(product_id: int, current: Dict[str, Any] = D
         eff_to = rows[idx - 1]["effective_from"] if idx > 0 else None
         date_range_label = f"From {eff_from}" if is_current else (f"{eff_from} – {eff_to}" if eff_to else eff_from)
         
+        p_price = int(r["purchase_price"] or 0)
         result.append({
             "id": r["id"],
-            "purchase_price": r["purchase_price"],
-            "purchase_price_taka": r["purchase_price"] / 100,
+            "purchase_price": p_price,
+            "purchase_price_taka": p_price / 100.0,
             "effective_from": eff_from,
             "effective_to": eff_to,
             "date_range_label": date_range_label,
             "is_current": is_current,
-            "batch_no": r["batch_no"],
-            "supplier_name": r["supplier_name"],
-            "note": r["note"],
-            "source": r["source"],
+            "batch_no": r.get("batch_no"),
+            "supplier_name": r.get("supplier_name"),
+            "note": r.get("note"),
+            "source": r.get("source"),
         })
     return {"product_id": product_id, "history": result}
 
 @router.post("/{product_id}/stock-adjustment")
-async def stock_count_adjustment(
+def stock_count_adjustment(
     product_id: int,
     data: StockAdjustmentInput,
     current: Dict[str, Any] = Depends(get_current_user)
@@ -404,6 +466,12 @@ async def stock_count_adjustment(
     """
     m_id = current["merchantId"]
     actor = current["actor"]
+    user_role = current["user"].get("role", "")
+    if not can_edit_stock(user_role):
+        raise HTTPException(
+            status_code=403,
+            detail="Permission denied: Accountants are not authorized to record stock adjustments."
+        )
     p = get_product(m_id, product_id)
 
     current_stock = stock_qty(product_id)
@@ -479,7 +547,7 @@ async def stock_count_adjustment(
     }
 
 @router.get("/bulk/template")
-async def download_bulk_template():
+def download_bulk_template():
     """
     GET /api/products/bulk/template
     Download standard CSV template for inventory product catalog bulk upload.
@@ -498,7 +566,7 @@ async def download_bulk_template():
     )
 
 @router.post("/bulk")
-async def bulk_upload_products(
+def bulk_upload_products(
     data: BulkProductsInput,
     current: Dict[str, Any] = Depends(get_current_user)
 ):
@@ -631,7 +699,7 @@ class BulkPriceInput(BaseModel):
 
 
 @router.get("/missing-prices")
-async def get_missing_prices(current: Dict[str, Any] = Depends(get_current_user)):
+def get_missing_prices(current: Dict[str, Any] = Depends(get_current_user)):
     """
     GET /api/products/missing-prices
     → {"count": n, "products": [{"id", "name", "sku"}, ...]}
@@ -645,7 +713,7 @@ async def get_missing_prices(current: Dict[str, Any] = Depends(get_current_user)
 
 
 @router.get("/missing-prices/download")
-async def download_missing_prices(current: Dict[str, Any] = Depends(get_current_user)):
+def download_missing_prices(current: Dict[str, Any] = Depends(get_current_user)):
     """
     GET /api/products/missing-prices/download
     → CSV attachment (missing_prices.csv) with columns id, name, sku, purchase_price
@@ -742,7 +810,7 @@ def _validate_bulk_rows(m_id: int, rows: List[BulkPriceRow]):
 
 
 @router.post("/prices/bulk-preview")
-async def bulk_price_preview(data: BulkPriceInput, current: Dict[str, Any] = Depends(get_current_user)):
+def bulk_price_preview(data: BulkPriceInput, current: Dict[str, Any] = Depends(get_current_user)):
     """
     POST /api/products/prices/bulk-preview
     Body: {"rows": [{"product_id": 3, "purchase_price": 350.00}, ...]}   // taka
@@ -760,7 +828,7 @@ async def bulk_price_preview(data: BulkPriceInput, current: Dict[str, Any] = Dep
 
 
 @router.post("/prices/bulk-commit")
-async def bulk_price_commit(data: BulkPriceInput, current: Dict[str, Any] = Depends(get_current_user)):
+def bulk_price_commit(data: BulkPriceInput, current: Dict[str, Any] = Depends(get_current_user)):
     """
     POST /api/products/prices/bulk-commit
     Body: same rows shape as bulk-preview.
@@ -814,7 +882,7 @@ async def bulk_price_commit(data: BulkPriceInput, current: Dict[str, Any] = Depe
 
 
 @router.get("/performance")
-async def get_product_performance(
+def get_product_performance(
     from_date: Optional[str] = Query(None, alias="from"),
     to_date: Optional[str] = Query(None, alias="to"),
     current: Dict[str, Any] = Depends(get_current_user),

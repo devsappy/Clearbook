@@ -1,8 +1,9 @@
 'use strict';
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api';
+import { useEscapeKey } from '@/lib/useEscapeKey';
 import { User, TeamMember, PermissionsMatrixRow, TeamApiResponse } from '@/types';
 
 interface TeamRolesViewProps {
@@ -23,7 +24,13 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [isEditRolesOpen, setIsEditRolesOpen] = useState(false);
   const [isActivityOpen, setIsActivityOpen] = useState(false);
+  useEscapeKey(isInviteOpen || isEditRolesOpen || isActivityOpen, () => {
+    setIsInviteOpen(false);
+    setIsEditRolesOpen(false);
+    setIsActivityOpen(false);
+  });
   const [activityLogs, setActivityLogs] = useState<any[]>([]);
+  const [loadingActivity, setLoadingActivity] = useState(false);
 
   // Invite form state
   const [inviteName, setInviteName] = useState('');
@@ -37,7 +44,7 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
   const [editRole, setEditRole] = useState<string>('manager');
   const [isSubmittingRole, setIsSubmittingRole] = useState(false);
 
-  const fetchTeamData = async () => {
+  const fetchTeamData = useCallback(async () => {
     try {
       setLoading(true);
       const data = await api.get<TeamApiResponse>('/api/team');
@@ -46,25 +53,27 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
       setLastPermissionsChanged(data.last_permissions_changed || null);
       setActivitySynced(data.activity_synced || null);
     } catch (err: any) {
-      console.error(err);
       if (showToast) showToast(err.message || 'Error loading team data', 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [showToast]);
 
   const fetchActivityLogs = async () => {
     try {
+      setLoadingActivity(true);
       const data = await api.get<{ activity: any[] }>('/api/team/activity');
       setActivityLogs(data.activity || []);
-    } catch (err) {
-      console.error('Failed to load activity logs', err);
+    } catch (err: any) {
+      if (showToast) showToast(err?.message || 'Failed to load activity logs', 'error');
+    } finally {
+      setLoadingActivity(false);
     }
   };
 
   useEffect(() => {
     fetchTeamData();
-  }, []);
+  }, [fetchTeamData]);
 
   const handleOpenActivity = () => {
     fetchActivityLogs();
@@ -124,9 +133,11 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
   };
 
   const formatTimestamp = (ts?: string | null) => {
-    if (!ts) return 'Never signed in';
+    if (!ts || ts === 'Never signed in') return 'Never signed in';
     try {
-      const d = new Date(ts);
+      const normalized = ts.includes(' ') && !ts.includes('T') ? ts.replace(' ', 'T') : ts;
+      const d = new Date(normalized);
+      if (isNaN(d.getTime())) return ts;
       return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' +
         d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     } catch {
@@ -134,10 +145,10 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
     }
   };
 
-  const isOwner = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'agency_owner';
+  const isOwner = user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'agency_owner' || user?.role === 'owner';
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 w-full pb-12">
       {/* Top Header & Context */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
@@ -152,7 +163,7 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
           <button
             type="button"
             onClick={handleOpenActivity}
-            className="px-4 py-2 text-sm font-medium text-[#025033] bg-white border border-[#E5EAE7] rounded-xl hover:bg-[#F9FAF8] transition-colors shadow-2xs"
+            className="px-4 py-2 text-sm font-medium text-[#025033] bg-white border border-[#E5EAE7] rounded-xl hover:bg-[#F9FAF8] transition-colors shadow-sm"
           >
             Activity log
           </button>
@@ -160,7 +171,7 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
             <button
               type="button"
               onClick={() => setIsInviteOpen(true)}
-              className="px-4 py-2 text-sm font-medium text-white bg-[#025033] hover:bg-[#033E28] rounded-xl transition-colors shadow-2xs flex items-center gap-1.5"
+              className="px-4 py-2 text-sm font-medium text-white bg-[#025033] hover:bg-[#033E28] rounded-xl transition-colors shadow-sm flex items-center gap-1.5"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -172,7 +183,7 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
       </div>
 
       {/* Card 1: Members Directory Table */}
-      <div className="bg-white rounded-2xl border border-[#E5EAE7] shadow-2xs overflow-hidden">
+      <div className="bg-white rounded-2xl border border-[#E5EAE7] shadow-sm overflow-hidden">
         <div className="p-5 border-b border-[#E5EAE7] flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold text-[#111827]">Members</h2>
@@ -281,7 +292,7 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
       </div>
 
       {/* Card 2: Permissions Matrix ("What each role can see") */}
-      <div className="bg-white rounded-2xl border border-[#E5EAE7] shadow-2xs overflow-hidden">
+      <div className="bg-white rounded-2xl border border-[#E5EAE7] shadow-sm overflow-hidden">
         <div className="p-5 border-b border-[#E5EAE7] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-[#111827]">What each role can see</h2>
@@ -303,7 +314,7 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
                 }
                 setIsEditRolesOpen(true);
               }}
-              className="px-3.5 py-1.5 text-xs font-medium text-[#025033] bg-white border border-[#E5EAE7] rounded-xl hover:bg-[#F9FAF8] transition-colors shadow-2xs self-start sm:self-auto"
+              className="px-3.5 py-1.5 text-xs font-medium text-[#025033] bg-white border border-[#E5EAE7] rounded-xl hover:bg-[#F9FAF8] transition-colors shadow-sm self-start sm:self-auto"
             >
               Edit roles
             </button>
@@ -364,9 +375,25 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
 
       {/* Invite Modal */}
       {isInviteOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-2xs">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#E5EAE7] relative">
-            <h3 className="text-lg font-bold text-[#111827] mb-1">Invite team member</h3>
+        <div
+          onClick={() => setIsInviteOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#E5EAE7] relative"
+          >
+            <div className="flex items-start justify-between gap-2 mb-1">
+              <h3 className="text-lg font-bold text-[#111827]">Invite team member</h3>
+              <button
+                type="button"
+                onClick={() => setIsInviteOpen(false)}
+                aria-label="Close invite modal"
+                className="text-[#9CA3AF] hover:text-[#111827] text-xl font-bold px-1.5 leading-none"
+              >
+                &times;
+              </button>
+            </div>
             <p className="text-xs text-[#6B7280] mb-4">
               Send an invite to give access to this store. Financial margins will stay masked for non-owners.
             </p>
@@ -396,7 +423,7 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#374151] mb-1">Role</label>
                   <select
@@ -444,9 +471,25 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
 
       {/* Edit Roles Modal */}
       {isEditRolesOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-2xs">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#E5EAE7]">
-            <h3 className="text-lg font-bold text-[#111827] mb-1">Edit team role</h3>
+        <div
+          onClick={() => setIsEditRolesOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#E5EAE7]"
+          >
+            <div className="flex items-start justify-between gap-2 mb-1">
+              <h3 className="text-lg font-bold text-[#111827]">Edit team role</h3>
+              <button
+                type="button"
+                onClick={() => setIsEditRolesOpen(false)}
+                aria-label="Close edit roles modal"
+                className="text-[#9CA3AF] hover:text-[#111827] text-xl font-bold px-1.5 leading-none"
+              >
+                &times;
+              </button>
+            </div>
             <p className="text-xs text-[#6B7280] mb-4">
               Select a member to change their role and permissions.
             </p>
@@ -464,11 +507,16 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
                   }}
                   className="w-full px-3 py-2 text-sm border border-[#D1D5DB] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#025033] bg-white"
                 >
-                  {members.map(m => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.role_label || m.role})
-                    </option>
-                  ))}
+                  {members
+                    .filter(m => m.id !== user?.id)
+                    .map(m => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} ({m.role_label || m.role})
+                      </option>
+                    ))}
+                  {members.filter(m => m.id !== user?.id).length === 0 && (
+                    <option value="">No other team members to edit</option>
+                  )}
                 </select>
               </div>
 
@@ -495,7 +543,7 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingRole}
+                  disabled={isSubmittingRole || !selectedMemberId || selectedMemberId === user?.id}
                   className="px-4 py-2 text-sm font-medium text-white bg-[#025033] hover:bg-[#033E28] rounded-xl transition-colors disabled:opacity-50"
                 >
                   {isSubmittingRole ? 'Saving...' : 'Save role'}
@@ -508,8 +556,14 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
 
       {/* Activity Log Modal */}
       {isActivityOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-2xs">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-xl border border-[#E5EAE7] max-h-[80vh] flex flex-col">
+        <div
+          onClick={() => setIsActivityOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-xl border border-[#E5EAE7] max-h-[80vh] flex flex-col"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-[#E5EAE7]">
               <div>
                 <h3 className="text-lg font-bold text-[#111827]">Team Activity Log</h3>
@@ -525,7 +579,9 @@ export function TeamRolesView({ user, merchantName, onRefresh, showToast }: Team
             </div>
 
             <div className="overflow-y-auto py-3 space-y-3 flex-1">
-              {activityLogs.length === 0 ? (
+              {loadingActivity ? (
+                <p className="text-xs text-[#6B7280] text-center py-6">Loading activity logs...</p>
+              ) : activityLogs.length === 0 ? (
                 <p className="text-xs text-[#6B7280] text-center py-6">No recent activity logged.</p>
               ) : (
                 activityLogs.map((log) => (

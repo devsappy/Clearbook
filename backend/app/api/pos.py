@@ -7,16 +7,18 @@ Integrates brick-and-mortar in-store sales directly into the double-entry accoun
 - Printable / downloadable POS invoice receipts
 """
 from typing import Dict, Any, Optional, List
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from app.api.auth import get_current_user
 from app.domain.orders import create_order, apply_status, get_order, order_items
 from app.domain.products import get_product, cost_at, stock_qty
 from app.domain.exceptions import scan_merchant
+from app.domain.roles import can_view_cost_prices
 from app.lib.money import to_poisha
 from app.lib.dates import now_iso, today
 from app.lib.audit import log_audit
 from app.lib.events import event_bus
+from app.lib.idempotency import execute_idempotent
 from app.db.session import all, one, update, tx
 
 router = APIRouter(prefix="/api/pos", tags=["Point of Sale (POS)"])
@@ -36,7 +38,7 @@ class PosCheckoutInput(BaseModel):
     note: Optional[str] = "Offline Store POS Checkout"
 
 @router.get("/products")
-async def list_pos_products(
+def list_pos_products(
     q: Optional[str] = None,
     limit: Optional[int] = Query(None),
     current: Dict[str, Any] = Depends(get_current_user)
@@ -90,11 +92,14 @@ async def list_pos_products(
             if r["effective_from"] <= t or r["product_id"] not in cost_map:
                 cost_map[r["product_id"]] = r["purchase_price"]
 
+    role = current["user"].get("role", "")
+    show_costs = can_view_cost_prices(role)
+
     items = []
     for p in products:
         p_id = p["id"]
-        cost = cost_map.get(p_id)
-        sell = p.get("selling_price") or 0
+        cost = int(cost_map[p_id]) if p_id in cost_map and cost_map[p_id] is not None else None
+        sell = int(p.get("selling_price") or 0)
         stock = stock_map.get(p_id, 0)
 
         items.append({
@@ -102,8 +107,8 @@ async def list_pos_products(
             "name": p["name"],
             "sku": p.get("sku") or f"SKU-{p_id}",
             "selling_price": sell,
-            "selling_price_bdt": sell / 100 if sell else 0,
-            "cost_price": cost,
+            "selling_price_bdt": sell / 100.0 if sell else 0,
+            "cost_price": cost if show_costs else None,
             "stock_qty": stock,
             "in_stock": stock > 0,
             "active": True,
@@ -114,8 +119,9 @@ async def list_pos_products(
     return {"products": items, "total": len(items)}
 
 @router.post("/checkout")
-async def pos_checkout(
+def pos_checkout(
     data: PosCheckoutInput,
+    request: Request,
     current: Dict[str, Any] = Depends(get_current_user)
 ):
     """
@@ -132,126 +138,133 @@ async def pos_checkout(
     """
     m_id = current["merchantId"]
     actor = current["actor"]
+    role = current["user"].get("role")
 
     if not data.items:
         raise HTTPException(status_code=400, detail="POS ticket must contain at least one product item.")
 
-    with tx():
-        # 1. Validate all products
-        order_items_payload = []
-        receipt_items = []
-        subtotal_poisha = 0
+    idem_key = request.headers.get("Idempotency-Key") or request.headers.get("X-Idempotency-Key")
 
-        for it in data.items:
-            p = one("SELECT * FROM products WHERE id = ? AND merchant_id = ?", it.product_id, m_id)
-            if not p:
-                raise HTTPException(status_code=404, detail=f"Product #{it.product_id} not found.")
+    def _run_checkout() -> Dict[str, Any]:
+        with tx():
+            # 1. Validate all products
+            order_items_payload = []
+            receipt_items = []
+            subtotal_poisha = 0
 
-            current_stock = stock_qty(it.product_id)
-            # Allow checkout, but track quantity
-            line_unit_poisha = to_poisha(it.unit_price) if it.unit_price else (p.get("selling_price") or 0)
-            line_total_poisha = it.qty * line_unit_poisha
-            subtotal_poisha += line_total_poisha
+            for it in data.items:
+                p = one("SELECT * FROM products WHERE id = ? AND merchant_id = ?", it.product_id, m_id)
+                if not p:
+                    raise HTTPException(status_code=404, detail=f"Product #{it.product_id} not found.")
 
-            order_items_payload.append({
-                'product_id': it.product_id,
-                'name': p['name'],
-                'qty': it.qty,
-                'unit_price': line_unit_poisha,
+                current_stock = stock_qty(it.product_id)
+                # Allow checkout, but track quantity
+                line_unit_poisha = to_poisha(it.unit_price) if it.unit_price else (p.get("selling_price") or 0)
+                line_total_poisha = it.qty * line_unit_poisha
+                subtotal_poisha += line_total_poisha
+
+                order_items_payload.append({
+                    'product_id': it.product_id,
+                    'name': p['name'],
+                    'qty': it.qty,
+                    'unit_price': line_unit_poisha,
+                })
+
+                receipt_items.append({
+                    'product_id': it.product_id,
+                    'name': p['name'],
+                    'sku': p.get('sku') or f"SKU-{it.product_id}",
+                    'qty': it.qty,
+                    'unit_price': line_unit_poisha / 100,
+                    'line_total': line_total_poisha / 100,
+                    'remaining_stock': max(0, current_stock - it.qty),
+                })
+
+            discount_poisha = to_poisha(data.discount) if data.discount else 0
+            total_poisha = max(0, subtotal_poisha - discount_poisha)
+
+            # 2. Create order record with source = 'pos'
+            order_id = create_order(m_id, {
+                'customer_name': data.customer_name or 'Walk-in Customer',
+                'customer_phone': data.customer_phone,
+                'address': 'Over the Counter (Offline Store)',
+                'courier': None, # In-store over the counter
+                'discount': discount_poisha,
+                'shipping_charge': 0,
+                'advance_paid': 0,
+                'items': order_items_payload,
+                'source': 'pos',
+            }, {'source': 'store_api', 'actor': actor, 'role': role})
+
+            # 3. Transition order to 'delivered' over-the-counter
+            # This executes _sync_stock (decrements stock) and _post_delivery (posts sales + COGS)
+            apply_status(m_id, order_id, 'delivered', {
+                'source': 'store_api',
+                'actor': actor,
+                'role': role,
+                'date': today(),
             })
 
-            receipt_items.append({
-                'product_id': it.product_id,
-                'name': p['name'],
-                'sku': p.get('sku') or f"SKU-{it.product_id}",
-                'qty': it.qty,
-                'unit_price': line_unit_poisha / 100,
-                'line_total': line_total_poisha / 100,
-                'remaining_stock': max(0, current_stock - it.qty),
+            # 4. Set professional POS receipt number and save payment method in consignment_id
+            receipt_no = f"POS-{order_id:05d}"
+            pm = data.payment_method or 'cash'
+            update('orders', order_id, {'external_id': receipt_no, 'consignment_id': pm})
+
+            # 5. Log audit telemetry
+            total_bdt = total_poisha / 100
+            subtotal_bdt = subtotal_poisha / 100
+            discount_bdt = discount_poisha / 100
+            tendered_bdt = data.tendered if (data.tendered is not None and data.tendered >= total_bdt) else total_bdt
+            change_bdt = max(0.0, round(tendered_bdt - total_bdt, 2))
+
+            log_audit(
+                merchant_id=m_id,
+                action='pos_checkout_completed',
+                actor=actor,
+                entity='order',
+                entity_id=str(order_id),
+                details={
+                    'receipt_no': receipt_no,
+                    'total': total_bdt,
+                    'items_count': sum(it.qty for it in data.items),
+                    'payment_method': pm,
+                    'customer': data.customer_name or 'Walk-in Customer',
+                }
+            )
+
+            scan_merchant(m_id)
+            event_bus.publish({
+                'type': 'order_delivered',
+                'merchantId': m_id,
+                'orderId': order_id,
+                'receiptNo': receipt_no,
+                'source': 'pos',
+                'total': total_bdt
             })
 
-        discount_poisha = to_poisha(data.discount) if data.discount else 0
-        total_poisha = max(0, subtotal_poisha - discount_poisha)
-
-        # 2. Create order record with source = 'pos'
-        order_id = create_order(m_id, {
-            'customer_name': data.customer_name or 'Walk-in Customer',
-            'customer_phone': data.customer_phone,
-            'address': 'Over the Counter (Offline Store)',
-            'courier': None, # In-store over the counter
-            'discount': discount_poisha,
-            'shipping_charge': 0,
-            'advance_paid': 0,
-            'items': order_items_payload,
-            'source': 'pos',
-        }, {'source': 'store_api', 'actor': actor})
-
-        # 3. Transition order to 'delivered' over-the-counter
-        # This executes _sync_stock (decrements stock) and _post_delivery (posts sales + COGS)
-        apply_status(m_id, order_id, 'delivered', {
-            'source': 'store_api',
-            'actor': actor,
-            'date': today(),
-        })
-
-        # 4. Set professional POS receipt number and save payment method in consignment_id
-        receipt_no = f"POS-{order_id:05d}"
-        pm = data.payment_method or 'cash'
-        update('orders', order_id, {'external_id': receipt_no, 'consignment_id': pm})
-
-        # 5. Log audit telemetry
-        total_bdt = total_poisha / 100
-        subtotal_bdt = subtotal_poisha / 100
-        discount_bdt = discount_poisha / 100
-        tendered_bdt = data.tendered if (data.tendered is not None and data.tendered >= total_bdt) else total_bdt
-        change_bdt = max(0.0, round(tendered_bdt - total_bdt, 2))
-
-        log_audit(
-            m_id,
-            actor,
-            'pos_checkout_completed',
-            'order',
-            order_id,
-            details={
-                'receipt_no': receipt_no,
-                'total': total_bdt,
-                'items_count': sum(it.qty for it in data.items),
-                'payment_method': pm,
-                'customer': data.customer_name or 'Walk-in Customer',
+            return {
+                "success": True,
+                "order_id": order_id,
+                "receipt_no": receipt_no,
+                "date": today(),
+                "time": now_iso(),
+                "customer_name": data.customer_name or "Walk-in Customer",
+                "customer_phone": data.customer_phone or "",
+                "payment_method": pm,
+                "items": receipt_items,
+                "items_count": sum(it.qty for it in data.items),
+                "subtotal": subtotal_bdt,
+                "discount": discount_bdt,
+                "total": total_bdt,
+                "tendered": tendered_bdt,
+                "change": change_bdt,
+                "note": data.note or "Offline Store Sale",
             }
-        )
 
-        scan_merchant(m_id)
-        event_bus.publish({
-            'type': 'order_delivered',
-            'merchantId': m_id,
-            'orderId': order_id,
-            'receiptNo': receipt_no,
-            'source': 'pos',
-            'total': total_bdt
-        })
-
-        return {
-            "success": True,
-            "order_id": order_id,
-            "receipt_no": receipt_no,
-            "date": today(),
-            "time": now_iso(),
-            "customer_name": data.customer_name or "Walk-in Customer",
-            "customer_phone": data.customer_phone or "",
-            "payment_method": pm,
-            "items": receipt_items,
-            "items_count": sum(it.qty for it in data.items),
-            "subtotal": subtotal_bdt,
-            "discount": discount_bdt,
-            "total": total_bdt,
-            "tendered": tendered_bdt,
-            "change": change_bdt,
-            "note": data.note or "Offline Store Sale",
-        }
+    return execute_idempotent(m_id, "POST:/api/pos/checkout", idem_key, _run_checkout)
 
 @router.get("/orders")
-async def list_pos_orders(
+def list_pos_orders(
     limit: int = 50,
     current: Dict[str, Any] = Depends(get_current_user)
 ):
@@ -374,7 +387,7 @@ async def pos_pull_website(
     return res
 
 @router.patch("/products/{product_id}/image")
-async def pos_update_product_image(
+def pos_update_product_image(
     product_id: int,
     data: UpdateProductImageInput,
     current: Dict[str, Any] = Depends(get_current_user)

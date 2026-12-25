@@ -22,14 +22,14 @@ class TeamRoleUpdateInput(BaseModel):
     role: str = Field(..., pattern="^(owner|agency_owner|manager|accountant)$")
 
 @router.get("")
-async def get_team_members(current: Dict[str, Any] = Depends(get_current_user)):
+def get_team_members(current: Dict[str, Any] = Depends(get_current_user)):
     m_id = current["merchantId"]
     user_role = current["user"]["role"]
     users = all(
         """
-        SELECT id, name, email, whatsapp, role, created_at 
-        FROM users 
-        WHERE merchant_id = ? 
+        SELECT id, name, email, whatsapp, role, created_at, status, invited_at, scope, last_active_at
+        FROM users
+        WHERE merchant_id = ?
         ORDER BY id ASC
         """,
         m_id
@@ -44,8 +44,11 @@ async def get_team_members(current: Dict[str, Any] = Depends(get_current_user)):
         role = u['role']
         r_label = ROLE_LABELS.get(role, role.capitalize())
         last_sess = one("SELECT created_at FROM sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT 1", u['id'])
-        last_active = str(last_sess['created_at'])[:16].replace("T", " ") if last_sess and last_sess.get('created_at') else "Never signed in"
-        scope_str = store_name
+        raw_last = (last_sess.get('created_at') if last_sess else None) or u.get('last_active_at')
+        last_active = str(raw_last)[:16].replace("T", " ") if raw_last else "Never signed in"
+        raw_scope = u.get('scope') or 'current_store'
+        scope_str = "All stores" if raw_scope == "all_stores" else store_name
+        raw_inv = u.get('invited_at') or u.get('created_at')
 
         members.append({
             'id': u['id'],
@@ -56,8 +59,8 @@ async def get_team_members(current: Dict[str, Any] = Depends(get_current_user)):
             'role_label': r_label,
             'last_active': last_active,
             'scope': scope_str,
-            'status': 'active',
-            'invited_at': str(u.get('created_at', ''))[:10] if u.get('created_at') else None
+            'status': u.get('status') or 'active',
+            'invited_at': str(raw_inv)[:10] if raw_inv else None
         })
 
     capabilities = {
@@ -87,7 +90,7 @@ async def get_team_members(current: Dict[str, Any] = Depends(get_current_user)):
     }
 
 @router.get("/activity")
-async def get_team_activity(current: Dict[str, Any] = Depends(get_current_user)):
+def get_team_activity(current: Dict[str, Any] = Depends(get_current_user)):
     m_id = current["merchantId"]
     logs = all(
         "SELECT id, actor, action, entity AS target_type, entity_id AS target_id, after AS details, at AS created_at FROM audit_log WHERE merchant_id = ? ORDER BY id DESC LIMIT 20",
@@ -96,7 +99,7 @@ async def get_team_activity(current: Dict[str, Any] = Depends(get_current_user))
     return {"activity": logs}
 
 @router.post("/invite")
-async def invite_team_member(data: TeamInviteInput, current: Dict[str, Any] = Depends(get_current_user)):
+def invite_team_member(data: TeamInviteInput, current: Dict[str, Any] = Depends(get_current_user)):
     user_role = current["user"]["role"]
     if not can_view_margins(user_role):
         raise HTTPException(status_code=403, detail="Permission denied: Only Owners can invite team members.")
@@ -122,7 +125,7 @@ async def invite_team_member(data: TeamInviteInput, current: Dict[str, Any] = De
     return {"id": new_id, "status": "invited"}
 
 @router.put("/{user_id}/role")
-async def update_member_role(user_id: int, data: TeamRoleUpdateInput, current: Dict[str, Any] = Depends(get_current_user)):
+def update_member_role(user_id: int, data: TeamRoleUpdateInput, current: Dict[str, Any] = Depends(get_current_user)):
     user_role = current["user"]["role"]
     if not can_view_margins(user_role):
         raise HTTPException(status_code=403, detail="Permission denied: Only Owners can change team member roles.")

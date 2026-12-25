@@ -36,7 +36,7 @@ def _resolve_period_dates(period: Optional[str], from_date: Optional[str], to_da
         return f"{t[:7]}-01", t
 
 @router.get("/daily-summary")
-async def daily_summary(current=Depends(get_current_user)):
+def daily_summary(current=Depends(get_current_user)):
     merchant_id = current.get('merchantId') or current['user']['merchant_id']
     role = current["user"]["role"]
     hide_margins = not can_view_margins(role)
@@ -53,7 +53,7 @@ async def daily_summary(current=Depends(get_current_user)):
     }
 
 @router.get("/product-performance")
-async def get_product_performance_report(
+def get_product_performance_report(
     period: Optional[str] = "this_month",
     from_date: Optional[str] = Query(None, alias="from_date"),
     to_date: Optional[str] = Query(None, alias="to_date"),
@@ -146,7 +146,7 @@ async def get_product_performance_report(
     }
 
 @router.get("/pnl")
-async def get_pnl_report(
+def get_pnl_report(
     period: Optional[str] = "this_month",
     from_date: Optional[str] = Query(None, alias="from_date"),
     to_date: Optional[str] = Query(None, alias="to_date"),
@@ -163,7 +163,7 @@ async def get_pnl_report(
     return profit_and_loss(m_id, f_d, t_d)
 
 @router.get("/cash-flow")
-async def get_cash_flow_report(
+def get_cash_flow_report(
     period: Optional[str] = "this_month",
     from_date: Optional[str] = Query(None, alias="from_date"),
     to_date: Optional[str] = Query(None, alias="to_date"),

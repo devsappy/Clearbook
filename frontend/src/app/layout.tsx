@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import { RequestProgressToast } from "@/components/RequestProgressToast";
+import { CurrencyProvider } from "@/lib/currencyContext";
+import { ThemeProvider } from "@/lib/themeContext";
 
-const geistSans = localFont({
-  src: "./fonts/GeistVF.woff",
-  variable: "--font-geist-sans",
-  weight: "100 900",
-});
 const geistMono = localFont({
   src: "./fonts/GeistMonoVF.woff",
   variable: "--font-geist-mono",
@@ -14,8 +12,8 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "nirvul360 — Automated Accounting for Bangladeshi E-Commerce",
-  description: "Real-time double-entry accounting engine & courier cashflow tracker",
+  title: "Clearbook — Universal Accounting & Analytics for Commerce",
+  description: "Real-time double-entry accounting engine, multi-currency telemetry, and order cashflow tracker",
 };
 
 export default function RootLayout({
@@ -24,9 +22,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased bg-[#E6F7EF] text-[#025033] min-h-screen`}>
-        {children}
+    <html lang="en" suppressHydrationWarning>
+      <body suppressHydrationWarning className={`${geistMono.variable} fy-root antialiased bg-background text-foreground min-h-screen`}>
+        <ThemeProvider>
+          <CurrencyProvider>
+            {children}
+            <RequestProgressToast />
+          </CurrencyProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

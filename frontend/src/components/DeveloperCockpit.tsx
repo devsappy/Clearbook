@@ -2,11 +2,16 @@
 
 import React, { useState, useEffect } from 'react';
 import { api } from '@/lib/api';
+import { useCurrency } from '@/lib/currencyContext';
 import {
   ShieldIcon,
   RefreshIcon,
   PlusIcon,
-  SearchIcon
+  SearchIcon,
+  PauseIcon,
+  PlayIcon,
+  EyeIcon,
+  AlertIcon,
 } from './icons';
 
 interface TenantOwner {
@@ -79,6 +84,8 @@ interface DeveloperCockpitProps {
 }
 
 export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: DeveloperCockpitProps) {
+  const { symbol, formatMoney } = useCurrency();
+  const sym = symbol.trim();
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [stats, setStats] = useState<SystemStats | null>(null);
@@ -101,11 +108,13 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
   const [pauseReason, setPauseReason] = useState('Subscription payment overdue');
   const [actionLoading, setActionLoading] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const handlePauseConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pauseModalTenant) return;
     setActionLoading(true);
+    setActionError(null);
     try {
       await api.post(`/api/admin/tenants/${pauseModalTenant.id}/pause`, {
         reason: pauseReason.trim() || 'Subscription payment overdue',
@@ -116,7 +125,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
       setActionNotice(`Paused account for ${name}. Staff users are now locked out.`);
       setTimeout(() => setActionNotice(null), 5000);
     } catch (err: any) {
-      alert(err.message || 'Failed to pause tenant account');
+      setActionError(err?.message || 'Failed to pause tenant account');
     } finally {
       setActionLoading(false);
     }
@@ -124,13 +133,14 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
 
   const handleResumeTenant = async (tenant: Tenant) => {
     setActionLoading(true);
+    setActionError(null);
     try {
       await api.post(`/api/admin/tenants/${tenant.id}/resume`);
       await loadData();
       setActionNotice(`Resumed account for ${tenant.name}. Staff access restored.`);
       setTimeout(() => setActionNotice(null), 5000);
     } catch (err: any) {
-      alert(err.message || 'Failed to resume tenant account');
+      setActionError(err?.message || 'Failed to resume tenant account');
     } finally {
       setActionLoading(false);
     }
@@ -144,11 +154,12 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
         api.get<{ activity: ActivityItem[] }>('/api/admin/activity?limit=50'),
         api.get<SystemStats>('/api/admin/stats'),
       ]);
+      setActionError(null);
       setTenants(tRes.tenants || []);
       setActivity(aRes.activity || []);
       setStats(sRes);
-    } catch (err) {
-      console.error('Failed to load admin cockpit data:', err);
+    } catch (err: any) {
+      setActionError(err?.message || 'Failed to load admin cockpit data');
     } finally {
       setLoading(false);
     }
@@ -200,10 +211,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
     return act.merchant_id === filterMerchant;
   });
 
-  const formatBDT = (poisha: number) => {
-    const taka = poisha / 100;
-    return `৳${taka.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
-  };
+  const formatBDT = (poisha: number) => formatMoney(poisha);
 
   const timeAgo = (iso: string) => {
     try {
@@ -256,7 +264,19 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
         </div>
       </div>
 
-      {/* Action Notice Notification */}
+      {/* Action Notice / Error Notification */}
+      {actionError && (
+        <div className="bg-rose-50 text-rose-900 rounded-2xl px-5 py-3 text-xs flex items-center justify-between border border-rose-200 shadow-sm">
+          <span className="font-semibold">{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-rose-700 hover:text-rose-950 font-bold ml-4"
+          >
+            &times;
+          </button>
+        </div>
+      )}
       {actionNotice && (
         <div className="bg-[#00432C] text-[#FFFFFF] rounded-2xl px-5 py-3 text-xs flex items-center justify-between shadow-lg border border-[#05572F] animate-in fade-in slide-in-from-top-1">
           <div className="flex items-center gap-2.5">
@@ -273,8 +293,8 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
       )}
 
       {/* 2. Platform Telemetry Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-sm flex flex-col justify-between">
           <span className="text-[11px] font-bold text-[#3A8067] uppercase tracking-wider">Total SaaS Tenants</span>
           <div className="my-2">
             <span className="text-2xl sm:text-3xl font-black text-[#025033]">{stats?.tenants_count || tenants.length}</span>
@@ -283,7 +303,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
           <span className="text-[11px] text-[#3A8067]">Stores on platform</span>
         </div>
 
-        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
+        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-sm flex flex-col justify-between">
           <span className="text-[11px] font-bold text-[#3A8067] uppercase tracking-wider">Total Users Registered</span>
           <div className="my-2">
             <span className="text-2xl sm:text-3xl font-black text-[#025033]">{stats?.users_count || 0}</span>
@@ -292,17 +312,17 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
           <span className="text-[11px] text-[#3A8067]">Super Admin &gt; Admin &gt; Owner &gt; Accountant</span>
         </div>
 
-        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
+        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-sm flex flex-col justify-between">
           <span className="text-[11px] font-bold text-[#3A8067] uppercase tracking-wider">Platform Total GMV</span>
           <div className="my-2">
             <span className="text-2xl sm:text-3xl font-black text-[#025033]">
-              {stats?.total_gmv ? formatBDT(stats.total_gmv) : '৳0'}
+              {stats?.total_gmv ? formatBDT(stats.total_gmv) : formatMoney(0)}
             </span>
           </div>
           <span className="text-[11px] text-[#3A8067]">{stats?.total_orders || 0} total orders tracked</span>
         </div>
 
-        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
+        <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-5 shadow-sm flex flex-col justify-between">
           <span className="text-[11px] font-bold text-[#3A8067] uppercase tracking-wider">Real-time Telemetry</span>
           <div className="my-2 flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[#025033] animate-pulse" />
@@ -349,7 +369,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
               return (
                 <div
                   key={t.id}
-                  className={`bg-[#FFFFFF] border rounded-2xl p-5 transition shadow-2xs flex flex-col gap-4 ${
+                  className={`bg-[#FFFFFF] border rounded-2xl p-5 transition shadow-sm flex flex-col gap-4 ${
                     isCurrent ? 'border-[#025033] ring-2 ring-[#CAE4D8]' : 'border-[#E5EAE7] hover:border-[#3A8067]'
                   }`}
                 >
@@ -384,7 +404,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
                         </span>
                         {t.status === 'paused' && t.paused_reason && (
                           <div className="text-[11px] text-[#025033] bg-[#E6F7EF] border border-[#CAE4D8] rounded-lg px-2.5 py-0.5 mt-1 flex items-center gap-1.5 w-fit">
-                            <span>⏸️</span>
+                            <PauseIcon className="w-3.5 h-3.5 shrink-0" />
                             <span>Suspension Note: <strong>{t.paused_reason}</strong></span>
                           </div>
                         )}
@@ -396,11 +416,11 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
                         <button
                           onClick={() => handleResumeTenant(t)}
                           disabled={actionLoading}
-                          className="px-3 py-1.5 rounded-xl font-bold text-xs transition flex items-center gap-1.5 bg-[#025033] hover:bg-[#05572F] text-[#FFFFFF] shadow-xs disabled:opacity-50"
+                          className="px-3 py-1.5 rounded-xl font-bold text-xs transition flex items-center gap-1.5 bg-[#025033] hover:bg-[#05572F] text-[#FFFFFF] shadow-sm disabled:opacity-50"
                           title="Reactivate account and restore staff access"
                         >
                           <span>Resume Account</span>
-                          <span>▶️</span>
+                          <PlayIcon className="w-3.5 h-3.5" />
                         </button>
                       ) : (
                         <button
@@ -413,7 +433,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
                           title="Pause dashboard if subscription payment is overdue"
                         >
                           <span>Pause Account</span>
-                          <span>⏸️</span>
+                          <PauseIcon className="w-3.5 h-3.5" />
                         </button>
                       )}
 
@@ -426,7 +446,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
                         }`}
                       >
                         <span>{isCurrent ? 'Inspecting' : 'View Dashboard'}</span>
-                        <span className="text-[10px] opacity-75">👁️</span>
+                        <EyeIcon className="w-3.5 h-3.5 opacity-85" />
                       </button>
                     </div>
                   </div>
@@ -503,7 +523,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
             </select>
           </div>
 
-          <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-4 shadow-2xs flex flex-col divide-y divide-[#E5EAE7] max-h-[640px] overflow-y-auto">
+          <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-2xl p-4 shadow-sm flex flex-col divide-y divide-[#E5EAE7] max-h-[640px] overflow-y-auto">
             {filteredActivity.map((act) => {
               const detailsObj = act.details ? (() => {
                 try { return JSON.parse(act.details); } catch { return act.details; }
@@ -514,7 +534,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
                   <div className="flex items-center justify-between text-[11px]">
                     <div className="flex items-center gap-1.5">
                       <span className="font-bold text-[#025033]">{act.actor}</span>
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#E6F7EF] text-[#025033] font-medium border border-[#CAE4D8]">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E6F7EF] text-[#025033] font-medium border border-[#CAE4D8]">
                         {act.merchant_name}
                       </span>
                     </div>
@@ -531,14 +551,14 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
                     )}
                     {detailsObj && typeof detailsObj === 'object' && detailsObj.amount && (
                       <span className="text-[#025033] font-bold">
-                        ৳{detailsObj.amount.toLocaleString()}
+                        {sym}{detailsObj.amount.toLocaleString()}
                       </span>
                     )}
                   </div>
 
                   {detailsObj && typeof detailsObj === 'object' && detailsObj.synced_orders && (
                     <div className="text-[10px] text-[#3A8067] pl-3">
-                      Courier sync: {detailsObj.synced_orders} orders updated, COD: ৳{(detailsObj.cod_collected / 100).toLocaleString()}
+                      Courier sync: {detailsObj.synced_orders} orders updated, COD: {sym}{(detailsObj.cod_collected / 100).toLocaleString()}
                     </div>
                   )}
                 </div>
@@ -557,7 +577,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
 
       {/* Modal: Onboard New Tenant */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-[#00432C]/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-[#00432C]/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#FFFFFF] rounded-3xl max-w-md w-full p-6 shadow-2xl border border-[#E5EAE7] flex flex-col gap-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-[#E5EAE7] pb-3">
               <div className="flex items-center gap-2">
@@ -672,12 +692,12 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
 
       {/* Modal: Pause Tenant Account */}
       {pauseModalTenant && (
-        <div className="fixed inset-0 z-50 bg-[#00432C]/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-[#00432C]/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#FFFFFF] rounded-3xl max-w-md w-full p-6 shadow-2xl border border-[#E5EAE7] flex flex-col gap-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-[#E5EAE7] pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-[#E6F7EF] text-[#025033] flex items-center justify-center text-sm border border-[#CAE4D8]">
-                  ⏸️
+                <div className="w-8 h-8 rounded-xl bg-[#E6F7EF] text-[#025033] flex items-center justify-center border border-[#CAE4D8]">
+                  <PauseIcon className="w-4 h-4" />
                 </div>
                 <div>
                   <h3 className="font-bold text-[#025033] text-sm">Pause Tenant Dashboard</h3>
@@ -694,7 +714,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
 
             <div className="bg-[#E6F7EF] border border-[#CAE4D8] rounded-2xl p-3.5 text-xs text-[#025033] flex flex-col gap-1.5">
               <span className="font-bold flex items-center gap-1.5 text-[#025033]">
-                <span>⚠️</span> Immediate Lockout Effect:
+                <AlertIcon className="w-4 h-4 shrink-0" /> Immediate Lockout Effect:
               </span>
               <p className="text-[11px] text-[#3A8067] leading-relaxed">
                 Pausing this organization locks out its Agency Owners and Accountants from reading or mutating operational data. Super Admins retain the ability to inspect and resume the account at any time.
@@ -733,7 +753,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
                   className="px-4 py-2 rounded-xl bg-[#025033] hover:bg-[#05572F] text-[#FFFFFF] text-xs font-bold transition disabled:opacity-50 shadow-sm flex items-center gap-1.5"
                 >
                   <span>{actionLoading ? 'Pausing...' : 'Confirm & Pause Account'}</span>
-                  <span>⏸️</span>
+                  <PauseIcon className="w-3.5 h-3.5" />
                 </button>
               </div>
             </form>

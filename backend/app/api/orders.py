@@ -1,11 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, File, Form, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, File, Form, UploadFile, Request
 from typing import Dict, Any, Optional, List
 from pydantic import BaseModel
 from app.api.auth import get_current_user
 from app.domain.orders import create_order, apply_status, get_order, order_items
 from app.domain.orders_import import parse_courier_csv, import_courier_orders
 from app.domain.exceptions import scan_merchant
+from app.domain.roles import can_view_margins, can_view_cost_prices
 from app.lib.money import to_poisha
+from app.lib.security import read_upload_bytes_limited
+from app.lib.idempotency import execute_idempotent
 from app.db.session import all, one
 
 router = APIRouter(prefix="/api", tags=["Orders"])
@@ -37,7 +40,7 @@ class UpdateStatusInput(BaseModel):
 from app.domain.products import cost_at
 
 @router.get("/orders")
-async def list_orders(
+def list_orders(
     q: Optional[str] = Query(None),
     status: Optional[str] = None,
     courier: Optional[str] = None,
@@ -60,10 +63,14 @@ async def list_orders(
         count_params.append(status)
 
     if courier and courier != 'all':
-        sql += " AND lower(courier) = lower(?)"
-        count_sql += " AND lower(courier) = lower(?)"
-        params.append(courier)
-        count_params.append(courier)
+        if courier == 'cash_others':
+            sql += " AND (lower(COALESCE(courier, '')) = 'cash_others' OR courier IS NULL OR TRIM(courier) = '')"
+            count_sql += " AND (lower(COALESCE(courier, '')) = 'cash_others' OR courier IS NULL OR TRIM(courier) = '')"
+        else:
+            sql += " AND lower(courier) = lower(?)"
+            count_sql += " AND lower(courier) = lower(?)"
+            params.append(courier)
+            count_params.append(courier)
 
     if from_date:
         sql += " AND order_date >= ?"
@@ -145,47 +152,53 @@ async def list_orders(
                 'ret': int(sr.get('ret') or 0),
             }
 
+    role = current["user"].get("role", "")
+    hide_margins = not can_view_margins(role)
+
     enriched_rows = []
     for o in rows:
         o_id = o['id']
         st = o.get('status')
-        tot = o.get('total') or 0
+        tot = int(o.get('total') or 0)
         p_poisha = None
         p_taka = None
 
-        if st == 'delivered':
+        if hide_margins:
+            p_poisha = None
+            p_taka = None
+        elif st == 'delivered':
             items = items_by_order.get(o_id, [])
             cogs_poisha = 0
             for it in items:
                 pid = it.get('product_id')
-                qty = it.get('qty', 1)
+                qty = int(it.get('qty') or 1)
                 if pid:
-                    unit_c = price_by_prod.get(pid, 0)
+                    unit_c = int(price_by_prod.get(pid) or 0)
                     cogs_poisha += qty * unit_c
 
             fees = fee_map_by_order.get(o_id, {})
-            courier_delivery = fees.get('courier_delivery', 0)
-            courier_cod = fees.get('courier_cod_fee', 0)
+            courier_delivery = int(fees.get('courier_delivery') or 0)
+            courier_cod = int(fees.get('courier_cod_fee') or 0)
             courier_fees = courier_delivery + courier_cod
-            pack = fees.get('packaging', 0)
-            ads = fees.get('ad_spend', 0)
+            pack = int(fees.get('packaging') or 0)
+            ads = int(fees.get('ad_spend') or 0)
 
             if courier_fees == 0:
                 s_info = settle_by_order.get(o_id, {})
-                courier_fees = s_info.get('deliv', 0) + s_info.get('cod', 0)
+                courier_fees = int(s_info.get('deliv') or 0) + int(s_info.get('cod') or 0)
 
             net_profit_poisha = tot - cogs_poisha - courier_fees - pack - ads
             p_poisha = net_profit_poisha
-            p_taka = round(net_profit_poisha / 100, 2)
+            p_taka = round(net_profit_poisha / 100.0, 2)
         elif st == 'returned':
             fees = fee_map_by_order.get(o_id, {})
-            return_fees = fees.get('courier_delivery', 0) + fees.get('courier_return_fee', 0)
+            return_fees = int(fees.get('courier_delivery') or 0) + int(fees.get('courier_return_fee') or 0)
             if return_fees == 0:
                 s_info = settle_by_order.get(o_id, {})
-                return_fees = s_info.get('deliv', 0) + s_info.get('ret', 0)
+                return_fees = int(s_info.get('deliv') or 0) + int(s_info.get('ret') or 0)
 
             p_poisha = -return_fees if return_fees > 0 else 0
-            p_taka = round(-return_fees / 100, 2) if return_fees > 0 else 0.0
+            p_taka = round(-return_fees / 100.0, 2) if return_fees > 0 else 0.0
         else:
             p_poisha = None
             p_taka = None
@@ -202,7 +215,7 @@ async def list_orders(
     }
 
 @router.get("/orders/{order_id}")
-async def get_order_detail(order_id: int, current: Dict[str, Any] = Depends(get_current_user)):
+def get_order_detail(order_id: int, current: Dict[str, Any] = Depends(get_current_user)):
     m_id = current["merchantId"]
     o = get_order(m_id, order_id)
     items = order_items(order_id)
@@ -227,18 +240,21 @@ async def get_order_detail(order_id: int, current: Dict[str, Any] = Depends(get_
                 cost_date_str = f"price of {eff}" if eff else "current price"
                 total_cogs_poisha += qty * (c.get('purchase_price') or 0)
 
-        # SKU lookup
+        # SKU and product source lookup
         prod_sku = None
+        prod_source = None
         if pid:
-            p_row = one("SELECT sku FROM products WHERE id = ?", pid)
+            p_row = one("SELECT sku, source FROM products WHERE id = ?", pid)
             if p_row:
                 prod_sku = p_row.get('sku')
+                prod_source = p_row.get('source')
 
         line_items_detail.append({
             'id': it.get('id'),
             'product_id': pid,
             'product_name': it.get('product_name') or it.get('name') or 'Item',
             'sku': prod_sku or f"SKU-{pid}",
+            'product_source': prod_source,
             'qty': qty,
             'unit_price': unit_p,
             'line_total': line_tot,
@@ -306,13 +322,22 @@ async def get_order_detail(order_id: int, current: Dict[str, Any] = Depends(get_
     else:
         net_profit = None
 
+    role = current["user"].get("role", "")
+    hide_margins = not can_view_margins(role)
+    hide_cost = not can_view_cost_prices(role)
+
+    if hide_cost:
+        for li in line_items_detail:
+            li['unit_cost'] = None
+            li['cost_date_label'] = None
+
     waterfall = {
         'delivered_value': tot_taka if is_delivered else 0.0,
-        'cogs': cogs_taka if is_delivered else 0.0,
+        'cogs': None if hide_margins else (cogs_taka if is_delivered else 0.0),
         'courier_charges': courier_taka,
         'packaging': pack_taka if is_delivered else 0.0,
         'ad_spend': ads_taka if is_delivered else 0.0,
-        'net_profit': net_profit,
+        'net_profit': None if hide_margins else net_profit,
         'is_delivered': is_delivered,
         'is_returned': is_returned,
     }
@@ -324,14 +349,16 @@ async def get_order_detail(order_id: int, current: Dict[str, Any] = Depends(get_
         "timeline": timeline,
         "courier_charges_breakdown": charges_breakdown,
         "waterfall": waterfall,
-        "profit_poisha": int(net_profit * 100) if net_profit is not None else None,
-        "profit_taka": net_profit,
+        "profit_poisha": None if hide_margins else (int(round(net_profit * 100)) if net_profit is not None else None),
+        "profit_taka": None if hide_margins else net_profit,
     }
 
 @router.post("/orders")
-async def create_new_order(data: CreateOrderInput, current: Dict[str, Any] = Depends(get_current_user)):
+def create_new_order(data: CreateOrderInput, request: Request, current: Dict[str, Any] = Depends(get_current_user)):
     m_id = current["merchantId"]
     actor = current["actor"]
+    role = current["user"].get("role")
+    idem_key = request.headers.get("Idempotency-Key") or request.headers.get("X-Idempotency-Key")
 
     items_payload = [{
         'product_id': it.product_id,
@@ -340,20 +367,23 @@ async def create_new_order(data: CreateOrderInput, current: Dict[str, Any] = Dep
         'unit_price': to_poisha(it.unit_price)
     } for it in data.items]
 
-    order_id = create_order(m_id, {
-        'customer_name': data.customer_name,
-        'customer_phone': data.customer_phone,
-        'address': data.address,
-        'courier': data.courier,
-        'consignment_id': data.consignment_id,
-        'discount': to_poisha(data.discount) if data.discount else 0,
-        'shipping_charge': to_poisha(data.shipping_charge) if data.shipping_charge else 0,
-        'advance_paid': to_poisha(data.advance_paid) if data.advance_paid else 0,
-        'items': items_payload,
-    }, {'source': 'manual', 'actor': actor})
+    def _run():
+        order_id = create_order(m_id, {
+            'customer_name': data.customer_name,
+            'customer_phone': data.customer_phone,
+            'address': data.address,
+            'courier': data.courier,
+            'consignment_id': data.consignment_id,
+            'discount': to_poisha(data.discount) if data.discount else 0,
+            'shipping_charge': to_poisha(data.shipping_charge) if data.shipping_charge else 0,
+            'advance_paid': to_poisha(data.advance_paid) if data.advance_paid else 0,
+            'items': items_payload,
+        }, {'source': 'manual', 'actor': actor, 'role': role})
 
-    scan_merchant(m_id)
-    return {"id": order_id}
+        scan_merchant(m_id)
+        return {"id": order_id}
+
+    return execute_idempotent(m_id, "POST:/api/orders", idem_key, _run)
 
 @router.post("/orders/import-courier-csv")
 async def import_courier_csv_endpoint(
@@ -363,7 +393,7 @@ async def import_courier_csv_endpoint(
 ):
     m_id = current["merchantId"]
     actor = current["actor"]
-    data = await file.read()
+    data = await read_upload_bytes_limited(file)
     records, warnings = parse_courier_csv(data, file.filename or "deliveries.csv", courier)
     if not records:
         raise HTTPException(status_code=400, detail="No valid order records found in file. " + "; ".join(warnings))
@@ -374,7 +404,7 @@ async def import_courier_csv_endpoint(
 
 @router.post("/orders/{order_id}/status")
 @router.put("/orders/{order_id}/status")
-async def change_order_status(order_id: int, data: UpdateStatusInput, current: Dict[str, Any] = Depends(get_current_user)):
+def change_order_status(order_id: int, data: UpdateStatusInput, current: Dict[str, Any] = Depends(get_current_user)):
     m_id = current["merchantId"]
     actor = current["actor"]
 
@@ -385,6 +415,7 @@ async def change_order_status(order_id: int, data: UpdateStatusInput, current: D
     updated = apply_status(m_id, order_id, data.status, {
         'source': 'manual',
         'actor': actor,
+        'role': current["user"].get("role"),
         'date': data.date,
         'charges': charges_poisha
     })

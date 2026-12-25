@@ -2,8 +2,10 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { api } from '@/lib/api';
+import { api, newIdempotencyKey } from '@/lib/api';
+import { useCurrency } from '@/lib/currencyContext';
 import { User, PosProductItem, PosOrdersSummary, PosRecentOrder } from '@/types';
+import { BanknoteIcon, GlobeIcon, ImageIcon, CameraIcon, SearchIcon, CheckIcon } from './icons';
 
 interface PosViewProps {
   user?: User | null;
@@ -44,6 +46,8 @@ interface ReceiptData {
 }
 
 export function PosView({ user, onRefresh, counterName, merchantName, showToast }: PosViewProps) {
+  const { symbol } = useCurrency();
+  const sym = symbol.trim();
   // State
   const [products, setProducts] = useState<PosProductItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -52,9 +56,12 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
   const [customerName, setCustomerName] = useState('');
   const [discountStr, setDiscountStr] = useState('');
   const [vatEnabled, setVatEnabled] = useState(false);
-  const [vatRate, setVatRate] = useState(5); // 5%
+  const vatRate = 5; // 5% NBR inclusive VAT estimate
   const [loading, setLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const checkoutIdemKeyRef = useRef<string>('');
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const canViewCost = !user?.role || (user.role !== 'accountant' && user.role !== 'manager');
 
   // Opening Cash Float State (PDF Requirement 14)
   const [openingCashModalOpen, setOpeningCashModalOpen] = useState(false);
@@ -113,8 +120,9 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const fetchProducts = async () => {
+  const fetchProducts = React.useCallback(async () => {
     try {
+      setLoadError(null);
       const data = await api.get<{ products: PosProductItem[]; total: number }>('/api/pos/products');
       setProducts(data.products || []);
       const d = new Date();
@@ -122,27 +130,31 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
         d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' +
         d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
       );
-    } catch (err) {
-      console.error('Failed to load POS products', err);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to load POS products';
+      setLoadError(msg);
+      if (showToast) showToast(msg, 'error');
     }
-  };
+  }, [showToast]);
 
-  const fetchOrders = async () => {
+  const fetchOrders = React.useCallback(async () => {
     try {
       const data = await api.get<{ orders: PosRecentOrder[]; summary: PosOrdersSummary }>('/api/pos/orders?limit=20');
       setRecentOrders(data.orders || []);
       if (data.summary) {
         setSummary(data.summary);
       }
-    } catch (err) {
-      console.error('Failed to load POS orders', err);
+    } catch (err: any) {
+      if (showToast) showToast(err?.message || 'Failed to load recent POS orders', 'error');
     }
-  };
+  }, [showToast]);
 
   useEffect(() => {
     setLoading(true);
     Promise.all([fetchProducts(), fetchOrders()]).finally(() => setLoading(false));
+  }, [fetchProducts, fetchOrders]);
 
+  useEffect(() => {
     // Check opening cash and image preferences for today (PDF Requirement 14)
     if (typeof window !== 'undefined') {
       const todayKey = 'nirvul_pos_opening_cash_' + new Date().toISOString().slice(0, 10);
@@ -194,7 +206,6 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
       await fetchProducts();
       if (onRefresh) onRefresh();
     } catch (err: any) {
-      console.error('Failed to pull from website', err);
       if (showToast) {
         showToast(err.message || 'Failed to pull inventory from website', 'error');
       }
@@ -218,7 +229,6 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
       setEditImageUrlInput('');
       await fetchProducts();
     } catch (err: any) {
-      console.error('Failed to update product image', err);
       if (showToast) {
         showToast(err.message || 'Failed to update image', 'error');
       }
@@ -236,7 +246,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
       localStorage.setItem(todayKey, amt.toString());
     }
     setOpeningCashModalOpen(false);
-    if (showToast) showToast(`Opening cash till float of ৳${amt.toLocaleString()} recorded.`, 'success');
+    if (showToast) showToast(`Opening cash till float of ${sym}${amt.toLocaleString()} recorded.`, 'success');
   };
 
   // Filter products by search query
@@ -310,15 +320,17 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
   }, [subtotal, discount]);
 
   const vatAmount = useMemo(() => {
-    return vatEnabled ? Math.round(toPayBeforeVat * (vatRate / 100)) : 0;
+    return vatEnabled ? Math.round((toPayBeforeVat * vatRate) / (100 + vatRate)) : 0;
   }, [vatEnabled, toPayBeforeVat, vatRate]);
 
-  const toPay = useMemo(() => {
-    return toPayBeforeVat + vatAmount;
-  }, [toPayBeforeVat, vatAmount]);
+  const toPay = toPayBeforeVat;
 
   const totalUnits = useMemo(() => {
     return cart.reduce((sum, item) => sum + item.qty, 0);
+  }, [cart]);
+
+  const hasUncostedInCart = useMemo(() => {
+    return cart.some((item) => item.product.cost_price === null || item.product.cost_price <= 0);
   }, [cart]);
 
   const totalCogs = useMemo(() => {
@@ -356,12 +368,16 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
         discount: discount,
         payment_method: paymentMethod.toLowerCase(),
         tendered: toPay,
+        note: vatEnabled ? `Includes ${vatRate}% VAT (${sym}${vatAmount})` : 'Offline Store POS Checkout',
       };
 
-      const data = await api.post<ReceiptData>('/api/pos/checkout', payload);
+      const idemKey = checkoutIdemKeyRef.current || newIdempotencyKey('pos');
+      checkoutIdemKeyRef.current = idemKey;
+      const data = await api.post<ReceiptData>('/api/pos/checkout', payload, { idempotencyKey: idemKey });
+      checkoutIdemKeyRef.current = '';
 
       setReceiptModalData(data);
-      if (showToast) showToast(`Payment taken: ৳${toPay.toLocaleString()} via ${paymentMethod}`, 'success');
+      if (showToast) showToast(`Payment taken: ${sym}${toPay.toLocaleString()} via ${paymentMethod}`, 'success');
 
       // Clear current sale
       handleNewSale();
@@ -370,7 +386,6 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
       fetchOrders();
       if (onRefresh) onRefresh();
     } catch (err: any) {
-      console.error(err);
       if (showToast) showToast(err.message || 'Payment failed', 'error');
     } finally {
       setIsSubmitting(false);
@@ -393,7 +408,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
   }, [drawerNotes]);
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="pos-root space-y-6 w-full pb-12">
       {/* Top Header & Telemetry */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
@@ -407,12 +422,15 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
           <button
             type="button"
             onClick={() => setOpeningCashModalOpen(true)}
-            className="px-3.5 py-2 text-xs font-bold text-[#025033] bg-[#E6F7EF] border border-[#CAE4D8] rounded-xl hover:bg-[#CAE4D8] transition-colors shadow-2xs flex items-center gap-1.5"
+            className="px-3.5 py-2 text-xs font-bold text-[#025033] bg-[#E6F7EF] border border-[#CAE4D8] rounded-xl hover:bg-[#CAE4D8] transition-colors shadow-sm flex items-center gap-1.5"
             title="Click to view or adjust Opening Cash Till Float"
           >
-            <span>💵 Till Float:</span>
+            <span className="inline-flex items-center gap-1.5">
+              <BanknoteIcon className="w-3.5 h-3.5 shrink-0" />
+              <span>Till Float:</span>
+            </span>
             <span className="font-black text-[#025033]">
-              ৳{openingCashAmount !== null ? openingCashAmount.toLocaleString() : 'Set Float'}
+              {sym}{openingCashAmount !== null ? openingCashAmount.toLocaleString() : 'Set Float'}
             </span>
           </button>
 
@@ -420,30 +438,31 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
           <button
             type="button"
             onClick={() => setPullWebsiteModalOpen(true)}
-            className="px-3.5 py-2 text-xs font-bold text-[#025033] bg-white border border-[#CAE4D8] rounded-xl hover:bg-[#E6F7EF] transition-colors shadow-2xs flex items-center gap-1.5"
+            className="px-3.5 py-2 text-xs font-bold text-[#025033] bg-white border border-[#CAE4D8] rounded-xl hover:bg-[#E6F7EF] transition-colors shadow-sm flex items-center gap-1.5"
             title="Pull products & images from external website"
           >
-            <span>🌐 Pull Website</span>
+            <GlobeIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>Pull Website</span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsSalesModalOpen(true)}
-            className="px-3.5 py-2 text-xs font-semibold text-[#025033] bg-white border border-[#E5EAE7] rounded-xl hover:bg-[#F9FAF8] transition-colors shadow-2xs"
+            className="px-3.5 py-2 text-xs font-semibold text-[#025033] bg-white border border-[#E5EAE7] rounded-xl hover:bg-[#F9FAF8] transition-colors shadow-sm"
           >
             Today&apos;s sales
           </button>
           <button
             type="button"
             onClick={() => setIsCashDrawerOpen(true)}
-            className="px-3.5 py-2 text-xs font-semibold text-[#025033] bg-white border border-[#E5EAE7] rounded-xl hover:bg-[#F9FAF8] transition-colors shadow-2xs"
+            className="px-3.5 py-2 text-xs font-semibold text-[#025033] bg-white border border-[#E5EAE7] rounded-xl hover:bg-[#F9FAF8] transition-colors shadow-sm"
           >
             Open cash drawer count
           </button>
           <button
             type="button"
             onClick={handleNewSale}
-            className="px-4 py-2 text-xs font-bold text-white bg-[#025033] hover:bg-[#033E28] rounded-xl transition-colors shadow-2xs flex items-center gap-1.5"
+            className="px-4 py-2 text-xs font-bold text-white bg-[#025033] hover:bg-[#033E28] rounded-xl transition-colors shadow-sm flex items-center gap-1.5"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -457,7 +476,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Panel (~65% width: 8 of 12 columns on lg) */}
         <div className="lg:col-span-8 space-y-6">
-          <div className="bg-white rounded-2xl border border-[#E5EAE7] shadow-2xs overflow-hidden">
+          <div className="bg-white rounded-2xl border border-[#E5EAE7] shadow-sm overflow-hidden">
             {/* Counter Sale Subheader with Camera Barcode Scanner & Image View Options */}
             <div className="p-5 border-b border-[#E5EAE7] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-[#FAFCF9]">
               <div>
@@ -492,7 +511,8 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                   }`}
                   title="Toggle product images on/off in POS counter grid"
                 >
-                  <span>{showImagesInGrid ? '🖼️ Images: ON' : '🖼️ Images: OFF'}</span>
+                  <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{showImagesInGrid ? 'Images: ON' : 'Images: OFF'}</span>
                 </button>
 
                 {/* Camera Barcode Scan Trigger (PDF Requirement 14) */}
@@ -502,7 +522,8 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                   className="px-3 py-1.5 bg-[#E6F7EF] hover:bg-[#CAE4D8] text-[#025033] border border-[#CAE4D8] rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
                   title="Scan barcode with device camera"
                 >
-                  <span>📷 Camera</span>
+                  <CameraIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>Camera</span>
                 </button>
 
                 {/* Quick Pull from Website */}
@@ -512,7 +533,8 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                   className="px-3 py-1.5 bg-white hover:bg-[#E6F7EF] text-[#025033] border border-[#CAE4D8] rounded-xl text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
                   title="Pull products and images from website"
                 >
-                  <span>🌐 Pull Website</span>
+                  <GlobeIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span>Pull Website</span>
                 </button>
               </div>
             </div>
@@ -531,133 +553,147 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                 ) : (
                   filteredProducts.map((p) => {
                     const hasCost = p.cost_price !== null && p.cost_price > 0;
-                    const isUncosted = !hasCost;
+                    const isUncosted = canViewCost && !hasCost;
 
                     return (
-                      <button
+                      <div
                         key={p.id}
-                        type="button"
-                        onClick={() => addToCart(p)}
-                        className={`p-3 rounded-2xl text-left border transition-all hover:shadow-md flex flex-col justify-between group relative overflow-hidden ${
+                        className={`rounded-2xl border transition-all hover:shadow-md flex flex-col justify-between group relative overflow-hidden ${
                           isUncosted
                             ? 'bg-[#FFFBEB] border-[#F59E0B]'
                             : 'bg-white border-[#E5EAE7] hover:border-[#025033]'
                         }`}
                       >
-                        {/* Product Image Thumbnail with Image Option */}
-                        {showImagesInGrid ? (
-                          <div className="w-full h-24 mb-2.5 rounded-xl bg-[#FAFCF9] border border-[#E5EAE7] flex items-center justify-center relative overflow-hidden group-hover:scale-102 transition-transform">
-                            {p.image_url ? (
-                              <img
-                                src={p.image_url}
-                                alt={p.name}
-                                className="w-full h-full object-cover"
-                                onError={(e) => {
-                                  (e.target as HTMLElement).style.display = 'none';
-                                  const parent = e.currentTarget.parentElement;
-                                  const fallback = parent?.querySelector('.pos-img-fallback');
-                                  if (fallback) (fallback as HTMLElement).classList.remove('hidden');
-                                }}
-                              />
-                            ) : null}
-                            <div
-                              className={`pos-img-fallback w-full h-full flex flex-col items-center justify-center ${
-                                p.image_url ? 'hidden' : 'flex'
-                              }`}
-                            >
-                              <span className="text-2xl font-black text-[#025033]/40">
-                                {p.name.slice(0, 2).toUpperCase()}
-                              </span>
-                              <span className="text-[9px] text-[#6B7280]/60 mt-0.5">No photo</span>
-                            </div>
-
-                            <span className="absolute bottom-1.5 right-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-black/60 text-white backdrop-blur-2xs">
-                              {p.stock_qty} in stock
-                            </span>
-
-                            {/* Image Quick Zoom Preview Button */}
-                            {p.image_url && (
-                              <span
-                                role="button"
-                                tabIndex={0}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setImagePreviewModal({
-                                    url: p.image_url!,
-                                    name: p.name,
-                                    sku: p.sku || undefined,
-                                    price: p.selling_price_bdt,
-                                    stock: p.stock_qty,
-                                    product: p,
-                                  });
-                                }}
-                                className="absolute top-1.5 right-1.5 w-6 h-6 rounded-md bg-black/50 hover:bg-black/80 text-white flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-2xs cursor-pointer"
-                                title="Zoom product image"
-                              >
-                                🔍
-                              </span>
-                            )}
-
-                            {/* Edit / Attach Photo Button */}
-                            <span
-                              role="button"
-                              tabIndex={0}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setEditImageProduct(p);
-                                setEditImageUrlInput(p.image_url || '');
-                              }}
-                              className="absolute top-1.5 left-1.5 w-6 h-6 rounded-md bg-black/50 hover:bg-black/80 text-white flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-2xs cursor-pointer"
-                              title="Update or set image URL"
-                            >
-                              📷
-                            </span>
-                          </div>
-                        ) : (
-                          /* Compact Mode (when images are toggled off) */
-                          <div className="w-full flex items-center justify-between mb-2">
-                            <span className="text-[10px] font-mono text-[#6B7280]">
-                              {p.sku || `SKU-${p.id}`}
-                            </span>
-                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-[#E6F7EF] text-[#025033]">
-                              {p.stock_qty} left
-                            </span>
-                          </div>
+                        {/* Image Quick Zoom Overlay Button */}
+                        {showImagesInGrid && p.image_url && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setImagePreviewModal({
+                                url: p.image_url!,
+                                name: p.name,
+                                sku: p.sku || undefined,
+                                price: p.selling_price_bdt,
+                                stock: p.stock_qty,
+                                product: p,
+                              })
+                            }
+                            className="absolute top-4 right-4 z-10 w-6 h-6 rounded-md bg-black/50 hover:bg-black/80 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm"
+                            title="Zoom product image"
+                            aria-label={`Zoom ${p.name} image`}
+                          >
+                            <SearchIcon className="w-3 h-3" />
+                          </button>
                         )}
 
-                        <div>
-                          <div className="font-extrabold text-xs text-[#111827] line-clamp-1 group-hover:text-[#025033]">
-                            {p.name}
-                          </div>
-                          <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[#E6F7EF] text-[#025033] border border-[#CAE4D8]">
-                              from ৳{p.selling_price_bdt.toLocaleString()}
-                            </span>
-                            {p.image_url ? (
-                              <span className="text-[9px] text-[#025033] font-medium flex items-center gap-0.5">
-                                <span>🌐 Photo</span>
-                              </span>
-                            ) : (
-                              <span className="text-[10px] text-[#6B7280]">
-                                3 sizes
-                              </span>
-                            )}
-                          </div>
-                        </div>
+                        {/* Edit / Attach Photo Overlay Button */}
+                        {showImagesInGrid && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditImageProduct(p);
+                              setEditImageUrlInput(p.image_url || '');
+                            }}
+                            className="absolute top-4 left-4 z-10 w-6 h-6 rounded-md bg-black/50 hover:bg-black/80 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm"
+                            title="Update or set image URL"
+                            aria-label={`Update ${p.name} image URL`}
+                          >
+                            <CameraIcon className="w-3 h-3" />
+                          </button>
+                        )}
 
-                        <div className="mt-2.5 pt-2 border-t border-[#E5EAE7] flex items-center justify-between">
-                          <span className="text-xs font-black text-[#025033]">
-                            ৳{p.selling_price_bdt.toLocaleString()}
-                          </span>
-                          <span className="text-[10px] font-bold text-[#025033] group-hover:underline">
-                            + Add
-                          </span>
-                        </div>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => addToCart(p)}
+                          className="p-3 text-left w-full flex-1 flex flex-col justify-between"
+                        >
+                          {/* Product Image Thumbnail with Image Option */}
+                          {showImagesInGrid ? (
+                            <div className="w-full h-24 mb-2.5 rounded-xl bg-[#FAFCF9] border border-[#E5EAE7] flex items-center justify-center relative overflow-hidden group-hover:scale-[1.02] transition-transform">
+                              {p.image_url ? (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img
+                                  src={p.image_url}
+                                  alt={p.name}
+                                  className="w-full h-full object-cover"
+                                  onError={(e) => {
+                                    (e.target as HTMLElement).style.display = 'none';
+                                    const parent = e.currentTarget.parentElement;
+                                    const fallback = parent?.querySelector('.pos-img-fallback');
+                                    if (fallback) (fallback as HTMLElement).classList.remove('hidden');
+                                  }}
+                                />
+                              ) : null}
+                              <div
+                                className={`pos-img-fallback w-full h-full flex flex-col items-center justify-center ${
+                                  p.image_url ? 'hidden' : 'flex'
+                                }`}
+                              >
+                                <span className="text-2xl font-black text-[#025033]/40">
+                                  {p.name.slice(0, 2).toUpperCase()}
+                                </span>
+                                <span className="text-[9px] text-[#6B7280]/60 mt-0.5">No photo</span>
+                              </div>
+
+                              <span className="absolute bottom-1.5 right-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-black/60 text-white backdrop-blur-sm">
+                                {p.stock_qty} in stock
+                              </span>
+                            </div>
+                          ) : (
+                            /* Compact Mode (when images are toggled off) */
+                            <div className="w-full flex items-center justify-between mb-2">
+                              <span className="text-[10px] font-mono text-[#6B7280]">
+                                {p.sku || `SKU-${p.id}`}
+                              </span>
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-[#E6F7EF] text-[#025033]">
+                                {p.stock_qty} left
+                              </span>
+                            </div>
+                          )}
+
+                          <div>
+                            <div className="font-extrabold text-xs text-[#111827] line-clamp-1 group-hover:text-[#025033]">
+                              {p.name}
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                              <span className="text-[10px] font-bold font-mono tabular-nums px-1.5 py-0.5 rounded bg-[#E6F7EF] text-[#025033] border border-[#CAE4D8]">
+                                {sym}{p.selling_price_bdt.toLocaleString()}
+                              </span>
+                              {p.image_url ? (
+                                <span className="text-[9px] text-[#025033] font-medium inline-flex items-center gap-1">
+                                  <GlobeIcon className="w-2.5 h-2.5 shrink-0" />
+                                  <span>Photo</span>
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-mono text-[#6B7280] truncate max-w-[90px]">
+                                  {p.sku || `SKU-${p.id}`}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="mt-2.5 pt-2 border-t border-[#E5EAE7] flex items-center justify-between w-full">
+                            <span className="text-xs font-black font-mono tabular-nums text-[#025033]">
+                              {sym}{p.selling_price_bdt.toLocaleString()}
+                            </span>
+                            <span className="text-[10px] font-bold text-[#025033] group-hover:underline">
+                              + Add
+                            </span>
+                          </div>
+                        </button>
+                      </div>
                     );
                   })
                 )}
               </div>
+              {loadError && (
+                <div className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between">
+                  <span>{loadError}</span>
+                  <button type="button" onClick={fetchProducts} className="font-semibold underline">
+                    Retry
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Active Cart Section */}
@@ -675,19 +711,20 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#FAFCF9] text-[#6B7280] border-b border-[#E5EAE7]">
                       <tr>
-                        <th scope="col" className="pb-2 font-semibold">ITEM</th>
-                        <th scope="col" className="pb-2 font-semibold text-center">QTY</th>
-                        <th scope="col" className="pb-2 font-semibold text-right">PRICE</th>
-                        <th scope="col" className="pb-2 font-semibold text-right">LINE TOTAL</th>
-                        <th scope="col" className="pb-2 font-semibold text-right"></th>
+                        <th scope="col" className="py-2 px-3 font-semibold">ITEM</th>
+                        <th scope="col" className="py-2 px-3 font-semibold text-center">QTY</th>
+                        <th scope="col" className="py-2 px-3 font-semibold text-right">PRICE</th>
+                        <th scope="col" className="py-2 px-3 font-semibold text-right">LINE TOTAL</th>
+                        <th scope="col" className="py-2 px-3 font-semibold text-right"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E5EAE7]">
                       {cart.map((item) => (
                         <tr key={item.product.id}>
-                          <td className="py-2.5 pr-2">
+                          <td className="py-2.5 px-3">
                             <div className="flex items-center gap-2.5">
                               {item.product.image_url ? (
+                                /* eslint-disable-next-line @next/next/no-img-element */
                                 <img
                                   src={item.product.image_url}
                                   alt={item.product.name}
@@ -705,7 +742,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                               </div>
                             </div>
                           </td>
-                          <td className="py-2.5 text-center">
+                          <td className="py-2.5 px-3 text-center">
                             <div className="inline-flex items-center border border-[#D1D5DB] rounded-lg overflow-hidden bg-white">
                               <button
                                 type="button"
@@ -714,7 +751,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                               >
                                 -
                               </button>
-                              <span className="px-2 py-0.5 font-semibold text-[#111827] min-w-[24px]">
+                              <span className="px-2 py-0.5 font-semibold font-mono tabular-nums text-[#111827] min-w-[24px]">
                                 {item.qty}
                               </span>
                               <button
@@ -726,13 +763,13 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                               </button>
                             </div>
                           </td>
-                          <td className="py-2.5 text-right font-medium text-[#4B5563]">
-                            ৳{item.product.selling_price_bdt.toLocaleString()}
+                          <td className="py-2.5 px-3 text-right font-medium font-mono tabular-nums text-[#4B5563]">
+                            {sym}{item.product.selling_price_bdt.toLocaleString()}
                           </td>
-                          <td className="py-2.5 text-right font-bold text-[#111827]">
-                            ৳{(item.product.selling_price_bdt * item.qty).toLocaleString()}
+                          <td className="py-2.5 px-3 text-right font-bold font-mono tabular-nums text-[#111827]">
+                            {sym}{(item.product.selling_price_bdt * item.qty).toLocaleString()}
                           </td>
-                          <td className="py-2.5 text-right pl-2">
+                          <td className="py-2.5 px-3 text-right">
                             <button
                               type="button"
                               onClick={() => removeFromCart(item.product.id)}
@@ -757,7 +794,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                   <label className="block text-[11px] font-bold text-[#6B7280] uppercase tracking-wider mb-1.5">
                     PAYMENT METHOD
                   </label>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {(['Cash', 'bKash', 'Nagad', 'Card'] as const).map((method) => (
                       <button
                         key={method}
@@ -765,7 +802,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                         onClick={() => setPaymentMethod(method)}
                         className={`py-2 text-xs font-semibold rounded-xl border transition-colors ${
                           paymentMethod === method
-                            ? 'bg-[#025033] text-white border-[#025033] shadow-2xs'
+                            ? 'bg-[#025033] text-white border-[#025033] shadow-sm'
                             : 'bg-white text-[#374151] border-[#D1D5DB] hover:bg-[#F3F4F6]'
                         }`}
                       >
@@ -775,7 +812,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[11px] font-medium text-[#4B5563] mb-1">
                       Customer (optional)
@@ -790,7 +827,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-[#4B5563] mb-1">
-                      Discount (৳)
+                      Discount ({sym})
                     </label>
                     <input
                       type="number"
@@ -808,17 +845,17 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
               <div className="space-y-2 bg-white p-4 rounded-xl border border-[#E5EAE7]">
                 <div className="flex justify-between text-xs text-[#4B5563]">
                   <span>Subtotal</span>
-                  <span className="font-semibold text-[#111827]">৳{subtotal.toLocaleString()}</span>
+                  <span className="font-semibold text-[#111827]">{sym}{subtotal.toLocaleString()}</span>
                 </div>
                 {discount > 0 && (
                   <div className="flex justify-between text-xs text-[#DC2626]">
                     <span>Discount</span>
-                    <span className="font-semibold">-৳{discount.toLocaleString()}</span>
+                    <span className="font-semibold">-{sym}{discount.toLocaleString()}</span>
                   </div>
                 )}
                 <div className="flex justify-between items-center text-xs text-[#4B5563]">
                   <div className="flex items-center gap-2">
-                    <span>VAT ({vatRate}%)</span>
+                    <span>VAT ({vatRate}% incl.)</span>
                     <button
                       type="button"
                       onClick={() => setVatEnabled(!vatEnabled)}
@@ -828,23 +865,23 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                           : 'bg-[#E5EAE7] text-[#6B7280] hover:bg-[#D1D5DB]'
                       }`}
                     >
-                      {vatEnabled ? 'Applied (ON)' : 'Add VAT'}
+                      {vatEnabled ? 'Shown on receipt' : 'Include note'}
                     </button>
                   </div>
-                  <span className="font-semibold text-[#111827]">
-                    {vatEnabled ? `+৳${vatAmount.toLocaleString()}` : '৳0'}
+                  <span className="font-semibold font-mono tabular-nums text-[#111827]">
+                    {vatEnabled ? `${sym}${vatAmount.toLocaleString()}` : `${sym}0`}
                   </span>
                 </div>
                 <div className="pt-2 border-t border-[#E5EAE7] flex justify-between items-baseline">
                   <span className="text-sm font-bold text-[#111827]">TO PAY</span>
-                  <span className="text-xl font-extrabold text-[#025033]">৳{toPay.toLocaleString()}</span>
+                  <span className="text-xl font-extrabold font-mono tabular-nums text-[#025033]">{sym}{toPay.toLocaleString()}</span>
                 </div>
 
                 <button
                   type="button"
                   disabled={cart.length === 0 || isSubmitting}
                   onClick={handleTakePayment}
-                  className="w-full mt-3 py-2.5 text-sm font-bold text-white bg-[#025033] hover:bg-[#033E28] rounded-xl transition-colors disabled:opacity-50 shadow-2xs"
+                  className="w-full mt-3 py-2.5 text-sm font-bold text-white bg-[#025033] hover:bg-[#033E28] rounded-xl transition-colors disabled:opacity-50 shadow-sm"
                 >
                   {isSubmitting ? 'Processing sale...' : 'Take payment & print'}
                 </button>
@@ -856,7 +893,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
         {/* Right Panel (~35% width: 4 of 12 columns on lg) — 3 Stacked Cards */}
         <div className="lg:col-span-4 space-y-5">
           {/* Card 1: Today at the counter */}
-          <div className="bg-white rounded-2xl border border-[#E5EAE7] p-5 shadow-2xs">
+          <div className="bg-white rounded-2xl border border-[#E5EAE7] p-5 shadow-sm">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5EAE7]">
               <h3 className="text-sm font-bold text-[#111827]">Today at the counter</h3>
               <span className="text-xs text-[#6B7280]">{todayFormatted}, so far</span>
@@ -864,25 +901,25 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
             <div className="grid grid-cols-2 gap-4 pt-3">
               <div>
                 <div className="text-[11px] text-[#6B7280]">Sales</div>
-                <div className="text-lg font-bold text-[#111827]">{summary.today_orders_count}</div>
+                <div className="text-lg font-bold font-mono tabular-nums text-[#111827]">{summary.today_orders_count}</div>
               </div>
               <div>
                 <div className="text-[11px] text-[#6B7280]">Value</div>
-                <div className="text-lg font-bold text-[#111827]">৳{summary.today_revenue_bdt.toLocaleString()}</div>
+                <div className="text-lg font-bold font-mono tabular-nums text-[#111827]">{sym}{summary.today_revenue_bdt.toLocaleString()}</div>
               </div>
               <div>
                 <div className="text-[11px] text-[#6B7280]">Cash taken</div>
-                <div className="text-base font-semibold text-[#025033]">৳{summary.cash_taken_bdt.toLocaleString()}</div>
+                <div className="text-base font-semibold font-mono tabular-nums text-[#025033]">{sym}{summary.cash_taken_bdt.toLocaleString()}</div>
               </div>
               <div>
                 <div className="text-[11px] text-[#6B7280]">bKash taken</div>
-                <div className="text-base font-semibold text-[#025033]">৳{summary.bkash_taken_bdt.toLocaleString()}</div>
+                <div className="text-base font-semibold font-mono tabular-nums text-[#025033]">{sym}{summary.bkash_taken_bdt.toLocaleString()}</div>
               </div>
             </div>
           </div>
 
           {/* Card 2: Recent counter sales */}
-          <div className="bg-white rounded-2xl border border-[#E5EAE7] p-5 shadow-2xs">
+          <div className="bg-white rounded-2xl border border-[#E5EAE7] p-5 shadow-sm">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5EAE7]">
               <h3 className="text-sm font-bold text-[#111827]">Recent counter sales</h3>
               <button
@@ -901,20 +938,20 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                   <table className="w-full text-left text-xs">
                     <thead className="text-[10px] text-[#6B7280] font-semibold uppercase">
                       <tr>
-                        <th className="py-1.5">SALE</th>
-                        <th className="py-1.5">TIME</th>
-                        <th className="py-1.5">PAID BY</th>
-                        <th className="py-1.5 text-right">VALUE</th>
+                        <th className="py-1.5 px-2.5">SALE</th>
+                        <th className="py-1.5 px-2.5">TIME</th>
+                        <th className="py-1.5 px-2.5">PAID BY</th>
+                        <th className="py-1.5 px-2.5 text-right">VALUE</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E5EAE7]">
                       {recentOrders.slice(0, 5).map((order) => (
                         <tr key={order.id} className="hover:bg-[#FAFCF9]">
-                          <td className="py-2 font-mono font-medium text-[#111827]">{order.external_id}</td>
-                          <td className="py-2 text-[#6B7280]">{order.time || '—'}</td>
-                          <td className="py-2 text-[#4B5563]">{order.payment_method || 'Cash'}</td>
-                          <td className="py-2 text-right font-semibold text-[#111827]">
-                            ৳{order.total_bdt.toLocaleString()}
+                          <td className="py-2 px-2.5 font-mono font-medium text-[#111827]">{order.external_id}</td>
+                          <td className="py-2 px-2.5 font-mono tabular-nums text-[#6B7280]">{order.time || '—'}</td>
+                          <td className="py-2 px-2.5 text-[#4B5563]">{order.payment_method || 'Cash'}</td>
+                          <td className="py-2 px-2.5 text-right font-semibold font-mono tabular-nums text-[#111827]">
+                            {sym}{order.total_bdt.toLocaleString()}
                           </td>
                         </tr>
                       ))}
@@ -926,7 +963,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
           </div>
 
           {/* Card 3: Where this sale lands (Educational live double-entry flow) */}
-          <div className="bg-white rounded-2xl border border-[#E5EAE7] p-5 shadow-2xs space-y-3">
+          <div className="bg-white rounded-2xl border border-[#E5EAE7] p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-[#E5EAE7]">
               <div>
                 <h3 className="text-sm font-bold text-[#111827]">Where this sale lands</h3>
@@ -938,30 +975,42 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between items-center">
                 <span className="text-[#4B5563]">Revenue, recognised now</span>
-                <span className="font-semibold text-[#10B981]">+৳{toPay.toLocaleString()}</span>
+                <span className="font-semibold font-mono tabular-nums text-[#10B981]">+{sym}{toPay.toLocaleString()}</span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-[#4B5563]">Cost of goods sold</span>
-                <span className="font-semibold text-[#DC2626]">
-                  {totalCogs > 0 ? `-৳${totalCogs.toLocaleString()}` : '৳0'}
-                </span>
+                {!canViewCost ? (
+                  <span className="text-slate-400 italic">Restricted</span>
+                ) : hasUncostedInCart ? (
+                  <span className="text-amber-700 italic">Pending cost</span>
+                ) : (
+                  <span className="font-semibold font-mono tabular-nums text-[#DC2626]">
+                    {totalCogs > 0 ? `-${sym}${totalCogs.toLocaleString()}` : `${sym}0`}
+                  </span>
+                )}
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-[#4B5563]">Cash &amp; bank</span>
-                <span className="font-semibold text-[#10B981]">+৳{toPay.toLocaleString()}</span>
+                <span className="font-semibold font-mono tabular-nums text-[#10B981]">+{sym}{toPay.toLocaleString()}</span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-[#4B5563]">Stock on hand</span>
-                <span className="font-semibold text-[#DC2626]">
+                <span className="font-semibold font-mono tabular-nums text-[#DC2626]">
                   {totalUnits > 0 ? `-${totalUnits} units` : '0 units'}
                 </span>
               </div>
 
               <div className="pt-2 border-t border-[#E5EAE7] flex justify-between items-center font-bold">
                 <span className="text-[#111827]">Profit on this sale</span>
-                <span className={profitOnThisSale >= 0 ? 'text-[#025033]' : 'text-[#DC2626]'}>
-                  ৳{profitOnThisSale.toLocaleString()}
-                </span>
+                {!canViewCost ? (
+                  <span className="text-slate-400 italic font-normal">Restricted</span>
+                ) : hasUncostedInCart ? (
+                  <span className="text-amber-700 italic font-normal">Pending cost</span>
+                ) : (
+                  <span className={`font-mono tabular-nums ${profitOnThisSale >= 0 ? 'text-[#025033]' : 'text-[#DC2626]'}`}>
+                    {sym}{profitOnThisSale.toLocaleString()}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -974,13 +1023,22 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
 
       {/* Receipt Modal */}
       {receiptModalData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-2xs">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-[#E5EAE7] text-xs">
+        <div
+          onClick={() => setReceiptModalData(null)}
+          className="print-receipt-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="print-receipt bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-[#E5EAE7] text-xs"
+          >
             <div className="text-center pb-3 border-b border-[#E5EAE7]">
-              <div className="font-bold text-base text-[#111827]">{merchantName || 'Gross Management'}</div>
+              <div className="font-bold text-base text-[#111827]">{merchantName || 'Clearbook'}</div>
               <div className="text-[11px] text-[#6B7280]">{counterName || 'Counter Register'}</div>
               <div className="mt-1 font-mono font-semibold text-[#025033]">{receiptModalData.receipt_no}</div>
-              <div className="text-[10px] text-[#9CA3AF]">{receiptModalData.date} · {receiptModalData.time.split('T')[1]?.substring(0, 5) || ''}</div>
+              <div className="text-[10px] text-[#9CA3AF]">
+                {receiptModalData.date}
+                {receiptModalData.time ? ` · ${receiptModalData.time.includes('T') ? receiptModalData.time.split('T')[1]?.substring(0, 5) : receiptModalData.time}` : ''}
+              </div>
             </div>
 
             <div className="py-3 border-b border-[#E5EAE7] space-y-1.5">
@@ -1005,6 +1063,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                   <div key={idx} className="flex justify-between items-center">
                     <div className="flex items-center gap-2">
                       {prod?.image_url && (
+                        /* eslint-disable-next-line @next/next/no-img-element */
                         <img
                           src={prod.image_url}
                           alt={it.name}
@@ -1014,10 +1073,10 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                       )}
                       <div>
                         <div className="font-medium text-[#111827]">{it.name}</div>
-                        <div className="text-[10px] text-[#6B7280]">{it.qty} × ৳{it.unit_price}</div>
+                        <div className="text-[10px] font-mono tabular-nums text-[#6B7280]">{it.qty} × {sym}{it.unit_price.toLocaleString()}</div>
                       </div>
                     </div>
-                    <div className="font-semibold text-[#111827]">৳{it.line_total}</div>
+                    <div className="font-semibold font-mono tabular-nums text-[#111827]">{sym}{it.line_total.toLocaleString()}</div>
                   </div>
                 );
               })}
@@ -1026,21 +1085,27 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
             <div className="py-3 border-b border-[#E5EAE7] space-y-1 font-medium">
               <div className="flex justify-between text-[#4B5563]">
                 <span>Subtotal</span>
-                <span>৳{receiptModalData.subtotal}</span>
+                <span className="font-mono tabular-nums">{sym}{receiptModalData.subtotal.toLocaleString()}</span>
               </div>
               {receiptModalData.discount > 0 && (
                 <div className="flex justify-between text-[#DC2626]">
                   <span>Discount</span>
-                  <span>-৳{receiptModalData.discount}</span>
+                  <span className="font-mono tabular-nums">-{sym}{receiptModalData.discount.toLocaleString()}</span>
+                </div>
+              )}
+              {receiptModalData.note && receiptModalData.note.includes('VAT') && (
+                <div className="flex justify-between text-[#6B7280] text-[11px]">
+                  <span>VAT note</span>
+                  <span>{receiptModalData.note}</span>
                 </div>
               )}
               <div className="flex justify-between font-bold text-sm text-[#025033] pt-1">
                 <span>TOTAL</span>
-                <span>৳{receiptModalData.total}</span>
+                <span className="font-mono tabular-nums">{sym}{receiptModalData.total.toLocaleString()}</span>
               </div>
             </div>
 
-            <div className="pt-4 flex gap-2">
+            <div className="no-print pt-4 flex gap-2">
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -1062,7 +1127,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
 
       {/* Cash Drawer Count Modal */}
       {isCashDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-2xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#E5EAE7]">
             <h3 className="text-base font-bold text-[#111827] mb-1">Cash drawer count</h3>
             <p className="text-xs text-[#6B7280] mb-4">
@@ -1072,7 +1137,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
             <div className="space-y-2 text-xs">
               {[1000, 500, 100, 50, 20, 10].map((denomination) => (
                 <div key={denomination} className="flex items-center justify-between">
-                  <span className="font-medium text-[#374151]">৳{denomination} notes</span>
+                  <span className="font-medium text-[#374151]">{sym}{denomination} notes</span>
                   <div className="flex items-center gap-2">
                     <input
                       type="number"
@@ -1085,7 +1150,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                       className="w-20 px-2 py-1 text-right border border-[#D1D5DB] rounded-lg focus:outline-none focus:ring-1 focus:ring-[#025033]"
                     />
                     <span className="w-16 text-right font-semibold text-[#111827]">
-                      ৳{((drawerNotes[denomination as keyof typeof drawerNotes] || 0) * denomination).toLocaleString()}
+                      {sym}{((drawerNotes[denomination as keyof typeof drawerNotes] || 0) * denomination).toLocaleString()}
                     </span>
                   </div>
                 </div>
@@ -1094,7 +1159,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
 
             <div className="mt-4 pt-3 border-t border-[#E5EAE7] flex justify-between items-baseline">
               <span className="text-xs font-bold text-[#111827]">Total in drawer</span>
-              <span className="text-base font-bold text-[#025033]">৳{totalCashDrawer.toLocaleString()}</span>
+              <span className="text-base font-bold text-[#025033]">{sym}{totalCashDrawer.toLocaleString()}</span>
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
@@ -1112,13 +1177,13 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
 
       {/* Today's Sales Full List Modal */}
       {isSalesModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-2xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
           <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-[#E5EAE7] max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5EAE7]">
               <div>
                 <h3 className="text-base font-bold text-[#111827]">Today&apos;s counter sales</h3>
                 <p className="text-xs text-[#6B7280]">
-                  {summary.today_orders_count} sales · ৳{summary.today_revenue_bdt.toLocaleString()} total revenue
+                  {summary.today_orders_count} sales · {sym}{summary.today_revenue_bdt.toLocaleString()} total revenue
                 </p>
               </div>
               <button
@@ -1151,7 +1216,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                         <td className="px-3 py-2">{order.customer_name}</td>
                         <td className="px-3 py-2">{order.payment_method}</td>
                         <td className="px-3 py-2">{order.items_count} units</td>
-                        <td className="px-3 py-2 text-right font-bold text-[#111827]">৳{order.total_bdt.toLocaleString()}</td>
+                        <td className="px-3 py-2 text-right font-bold text-[#111827]">{sym}{order.total_bdt.toLocaleString()}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1174,7 +1239,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
 
       {/* Opening Cash Modal (PDF Requirement 14) */}
       {openingCashModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-[#E5EAE7]">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5EAE7]">
               <div>
@@ -1189,10 +1254,10 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
             <form onSubmit={handleSaveOpeningCash} className="space-y-4 pt-4">
               <div>
                 <label className="block text-xs font-semibold text-[#374151] mb-1.5">
-                  Opening Drawer Cash (৳)
+                  Opening Drawer Cash ({sym})
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-sm font-bold text-[#6B7280]">৳</span>
+                  <span className="absolute left-3 top-2.5 text-sm font-bold text-[#6B7280]">{sym}</span>
                   <input
                     type="number"
                     min={0}
@@ -1222,7 +1287,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                 )}
                 <button
                   type="submit"
-                  className="flex-1 py-2 text-xs font-bold text-white bg-[#025033] hover:bg-[#033E28] rounded-xl shadow-xs"
+                  className="flex-1 py-2 text-xs font-bold text-white bg-[#025033] hover:bg-[#033E28] rounded-xl shadow-sm"
                 >
                   Confirm &amp; Open Register
                 </button>
@@ -1234,7 +1299,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
 
       {/* Camera Barcode Scanner Modal (PDF Requirement 14) */}
       {cameraScanModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#E5EAE7]">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5EAE7]">
               <div>
@@ -1265,8 +1330,9 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
             </div>
 
             {cameraScanFeedback && (
-              <div className="mb-3 p-2.5 bg-[#E6F7EF] border border-[#A7F3D0] rounded-xl text-xs font-bold text-[#025033] text-center">
-                {cameraScanFeedback}
+              <div className="mb-3 p-2.5 bg-[#E6F7EF] border border-[#A7F3D0] rounded-xl text-xs font-bold text-[#025033] flex items-center justify-center gap-1.5">
+                <CheckIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{cameraScanFeedback}</span>
               </div>
             )}
 
@@ -1281,14 +1347,14 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                     type="button"
                     onClick={() => {
                       addToCart(prod);
-                      setCameraScanFeedback(`✓ Scanned: ${prod.name} (৳${prod.selling_price_bdt})`);
+                      setCameraScanFeedback(`Scanned: ${prod.name} (${sym}${prod.selling_price_bdt})`);
                       if (showToast) showToast(`Scanned: ${prod.name}`, 'success');
                       setTimeout(() => setCameraScanFeedback(null), 2500);
                     }}
                     className="p-2 text-left bg-[#F9FAFB] hover:bg-[#E6F7EF] border border-[#E5EAE7] rounded-lg text-xs transition-colors"
                   >
                     <div className="font-semibold text-[#111827] truncate">{prod.name}</div>
-                    <div className="text-[10px] text-[#6B7280] font-mono">{prod.sku || `SKU-${prod.id}`} · ৳{prod.selling_price_bdt}</div>
+                    <div className="text-[10px] text-[#6B7280] font-mono">{prod.sku || `SKU-${prod.id}`} · {sym}{prod.selling_price_bdt}</div>
                   </button>
                 ))}
               </div>
@@ -1312,12 +1378,13 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
 
       {/* Pull Products from Website Modal with Image Option */}
       {pullWebsiteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-[#E5EAE7] max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-[#E5EAE7]">
               <div>
                 <h3 className="text-base font-bold text-[#025033] flex items-center gap-2">
-                  <span>🌐 Pull Products from Website</span>
+                  <GlobeIcon className="w-4 h-4 shrink-0" />
+                  <span>Pull Products from Website</span>
                 </h3>
                 <p className="text-xs text-[#3A8067]">
                   Import products, SKU, pricing, stock, and images for POS
@@ -1337,7 +1404,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                 <label className="block text-xs font-semibold text-[#025033] mb-1.5">
                   Store Platform
                 </label>
-                <div className="grid grid-cols-5 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                   {(['wordpress', 'shopify', 'laravel', 'daraz', 'custom'] as const).map((p) => (
                     <button
                       key={p}
@@ -1345,7 +1412,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                       onClick={() => setPullWebsitePlatform(p)}
                       className={`py-2 px-1 text-center rounded-xl border text-[11px] font-bold capitalize transition ${
                         pullWebsitePlatform === p
-                          ? 'border-[#00432C] bg-[#025033] text-white shadow-xs'
+                          ? 'border-[#00432C] bg-[#025033] text-white shadow-sm'
                           : 'border-[#E5EAE7] bg-[#FAFCF9] text-[#025033] hover:border-[#3A8067]'
                       }`}
                     >
@@ -1371,7 +1438,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#025033] mb-1">
                     {pullWebsitePlatform === 'shopify' ? 'Admin Access Token' : 'API Key / Token'}
@@ -1404,8 +1471,9 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
               <div className="p-3.5 bg-[#E6F7EF]/60 border border-[#CAE4D8] rounded-2xl flex items-center justify-between">
                 <div className="pr-3">
                   <div className="text-xs font-bold text-[#025033] flex items-center gap-1.5">
-                    <span>🖼️ Import Product Images</span>
-                    <span className="text-[10px] px-1.5 py-0.2 bg-[#025033] text-white rounded font-mono font-bold">Recommended</span>
+                    <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>Import Product Images</span>
+                    <span className="text-[10px] px-1.5 py-0.5 bg-[#025033] text-white rounded font-mono font-bold">Recommended</span>
                   </div>
                   <p className="text-[11px] text-[#3A8067] mt-0.5">
                     Pull photos and thumbnail images from website for visual counter cards in POS.
@@ -1433,7 +1501,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                 <button
                   type="submit"
                   disabled={isPullingWebsite}
-                  className="flex-1 py-2.5 text-xs font-bold text-white bg-[#025033] hover:bg-[#033E28] rounded-xl shadow-xs flex items-center justify-center gap-2"
+                  className="flex-1 py-2.5 text-xs font-bold text-white bg-[#025033] hover:bg-[#033E28] rounded-xl shadow-sm flex items-center justify-center gap-2"
                 >
                   {isPullingWebsite ? (
                     <>
@@ -1452,7 +1520,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
 
       {/* Product Image Lightbox Modal */}
       {imagePreviewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-[#E5EAE7] overflow-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5EAE7]">
               <div>
@@ -1471,6 +1539,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
             </div>
 
             <div className="my-4 rounded-2xl overflow-hidden bg-[#FAFCF9] border border-[#E5EAE7] max-h-72 flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={imagePreviewModal.url}
                 alt={imagePreviewModal.name}
@@ -1482,7 +1551,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
               <div>
                 {imagePreviewModal.price !== undefined && (
                   <span className="text-lg font-black text-[#025033]">
-                    ৳{imagePreviewModal.price.toLocaleString()}
+                    {sym}{imagePreviewModal.price.toLocaleString()}
                   </span>
                 )}
                 {imagePreviewModal.stock !== undefined && (
@@ -1499,7 +1568,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                     if (showToast) showToast(`Added ${imagePreviewModal.name} to cart`, 'success');
                     setImagePreviewModal(null);
                   }}
-                  className="px-4 py-2 bg-[#025033] hover:bg-[#033E28] text-white text-xs font-bold rounded-xl shadow-xs"
+                  className="px-4 py-2 bg-[#025033] hover:bg-[#033E28] text-white text-xs font-bold rounded-xl shadow-sm"
                 >
                   + Add to Cart
                 </button>
@@ -1511,8 +1580,14 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
 
       {/* Edit Product Image URL Modal */}
       {editImageProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-[#E5EAE7]">
+        <div
+          onClick={() => setEditImageProduct(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border border-[#E5EAE7]"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-[#E5EAE7]">
               <div>
                 <h3 className="text-base font-bold text-[#025033]">Product Image URL</h3>
@@ -1546,6 +1621,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
 
               {editImageUrlInput && (
                 <div className="w-full h-28 rounded-xl bg-[#FAFCF9] border border-[#E5EAE7] overflow-hidden flex items-center justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={editImageUrlInput}
                     alt="Preview"
@@ -1566,7 +1642,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                 <button
                   type="submit"
                   disabled={isSavingImage}
-                  className="flex-1 py-2 text-xs font-bold text-white bg-[#025033] hover:bg-[#033E28] rounded-xl shadow-xs"
+                  className="flex-1 py-2 text-xs font-bold text-white bg-[#025033] hover:bg-[#033E28] rounded-xl shadow-sm"
                 >
                   {isSavingImage ? 'Saving...' : 'Save Image'}
                 </button>

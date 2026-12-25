@@ -11,6 +11,7 @@ from app.domain.ledger import post, reverse, live_journals_for_order
 from app.domain.products import cost_at, find_product, upsert_product, flag_missing_cost
 from app.domain.exceptions import raise_exception, auto_clear
 from app.domain.merchants import get_settings, resolve_cash_account
+from app.domain.entries import check_fiscal_period
 
 STATUSES = ['placed', 'in_transit', 'delivered', 'returned', 'cancelled', 'lost']
 STOCK_OUT = {'in_transit', 'delivered', 'lost'}
@@ -71,10 +72,13 @@ def create_order(merchant_id: int, data: Dict[str, Any], ctx: Dict[str, Any]) ->
         advance = data.get('advance_paid', 0) or 0
         cod = max(0, total - advance)
 
+        order_d = data.get('order_date') or today()
+        check_fiscal_period(merchant_id, order_d, ctx)
+
         order_id = insert('orders', {
             'merchant_id': merchant_id,
             'external_id': str(data['external_id']) if data.get('external_id') else None,
-            'order_date': data.get('order_date') or today(),
+            'order_date': order_d,
             'placed_at': data.get('placed_at') or now_iso(),
             'customer_name': data.get('customer_name'),
             'customer_phone': data.get('customer_phone'),
@@ -181,6 +185,7 @@ def apply_status(merchant_id: int, order_id: int, new_status: str, ctx: Dict[str
     source = ctx.get('source', 'manual')
     actor = ctx.get('actor', 'system')
     d = ctx.get('date') or today()
+    check_fiscal_period(merchant_id, d, ctx)
 
     with tx():
         old = get_order(merchant_id, order_id)

@@ -1,26 +1,57 @@
 'use strict';
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { api } from '@/lib/api';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { api, newIdempotencyKey } from '@/lib/api';
+import { downloadCsvFile, formatMoneyNumber } from '@/lib/exportCsv';
+import { useCurrency } from '@/lib/currencyContext';
+import { useEscapeKey } from '@/lib/useEscapeKey';
 import { Order, OrderDetailExtended } from '@/types';
+import { getSourceTag } from '@/lib/sourceTags';
+import {
+  ArrowRightLeft,
+  Calendar,
+  Ellipsis,
+  Kanban,
+  List,
+  Plus,
+} from 'lucide-react';
+
+type KanbanStatus = 'placed' | 'in_transit' | 'delivered' | 'returned';
+
+const KANBAN_COLS: Array<{ id: KanbanStatus; label: string; dot: string }> = [
+  { id: 'placed', label: 'Placed', dot: 'var(--fy-hatch)' },
+  { id: 'in_transit', label: 'In transit', dot: '#e8a317' },
+  { id: 'delivered', label: 'Delivered', dot: 'var(--fy-600)' },
+  { id: 'returned', label: 'Returned', dot: 'var(--fy-rose)' },
+];
 
 interface OrdersViewProps {
   onRefreshParent?: () => void;
   onOpenOrderModal?: () => void;
   showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  initialSearch?: string;
 }
 
-export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: OrdersViewProps) {
+export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast, initialSearch = '' }: OrdersViewProps) {
+  const { currency, symbol } = useCurrency();
+  const sym = symbol.trim();
+  const formatTaka = (val?: number | null) => formatMoneyNumber(val, currency);
   const [orders, setOrders] = useState<Order[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Filters
-  const [searchQuery, setSearchQuery] = useState('');
+  // View mode & filters
+  const [viewMode, setViewMode] = useState<'board' | 'table'>('board');
+  const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedCourier, setSelectedCourier] = useState<string>('all');
   const [timeRange, setTimeRange] = useState<'this_month' | 'quarter' | 'year'>('this_month');
+  const [dragOrderId, setDragOrderId] = useState<number | null>(null);
+  const [overCol, setOverCol] = useState<KanbanStatus | null>(null);
+  const [menuOrderId, setMenuOrderId] = useState<number | null>(null);
+  const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
 
   // Selected Order for Slide-Over Drawer
   const [selectedOrder, setSelectedOrder] = useState<OrderDetailExtended | null>(null);
@@ -28,6 +59,10 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
 
   // Offline Order Creation Modal
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  useEscapeKey(Boolean(selectedOrder) || isAddModalOpen, () => {
+    setSelectedOrder(null);
+    setIsAddModalOpen(false);
+  });
   const [newCustomerName, setNewCustomerName] = useState('');
   const [newCustomerPhone, setNewCustomerPhone] = useState('');
   const [newAddress, setNewAddress] = useState('');
@@ -36,27 +71,41 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
   const [newItemQty, setNewItemQty] = useState(1);
   const [newItemPrice, setNewItemPrice] = useState(1000);
   const [isSubmittingNew, setIsSubmittingNew] = useState(false);
+  const orderIdemKeyRef = useRef<string>('');
 
-  const fetchOrders = async () => {
+  const fetchOrders = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const params = new URLSearchParams();
       if (searchQuery.trim()) params.append('q', searchQuery.trim());
       if (selectedStatus !== 'all') params.append('status', selectedStatus);
       if (selectedCourier !== 'all') params.append('courier', selectedCourier);
 
-      const res = await fetch(`/api/orders?${params.toString()}`);
-      if (!res.ok) throw new Error('Failed to load orders');
-      const data = await res.json();
+      const now = new Date();
+      const fmt = (d: Date) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      if (timeRange === 'this_month') {
+        params.append('from', fmt(new Date(now.getFullYear(), now.getMonth(), 1)));
+      } else if (timeRange === 'quarter') {
+        const qStart = Math.floor(now.getMonth() / 3) * 3;
+        params.append('from', fmt(new Date(now.getFullYear(), qStart, 1)));
+      } else if (timeRange === 'year') {
+        params.append('from', `${now.getFullYear()}-01-01`);
+      }
+      params.append('to', fmt(now));
+
+      const data = await api.get<{ rows?: Order[]; pagination?: { total?: number } }>(`/api/orders?${params.toString()}`);
       setOrders(data.rows || []);
       setTotalCount(data.pagination?.total || (data.rows ? data.rows.length : 0));
     } catch (err: any) {
-      console.error(err);
-      if (showToast) showToast(err.message || 'Error loading orders', 'error');
+      const msg = err?.message || 'Error loading orders';
+      setLoadError(msg);
+      if (showToast) showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [searchQuery, selectedStatus, selectedCourier, timeRange, showToast]);
 
   const fetchOrderDetail = async (orderId: number) => {
     try {
@@ -64,19 +113,22 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
       const data = await api.get<OrderDetailExtended>(`/api/orders/${orderId}`);
       setSelectedOrder(data);
     } catch (err: any) {
-      console.error(err);
-      if (showToast) showToast('Failed to load order details', 'error');
+      if (showToast) showToast(err?.message || 'Failed to load order details', 'error');
     } finally {
       setLoadingDetail(false);
     }
   };
 
   useEffect(() => {
+    setSearchQuery(initialSearch || '');
+  }, [initialSearch]);
+
+  useEffect(() => {
     const timer = setTimeout(() => {
       fetchOrders();
     }, 200);
     return () => clearTimeout(timer);
-  }, [searchQuery, selectedStatus, selectedCourier, timeRange]);
+  }, [fetchOrders]);
 
   const inTransitCount = useMemo(() => {
     return orders.filter(o => o.status === 'in_transit').length;
@@ -87,6 +139,25 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
       setSelectedOrder(null);
     } else {
       fetchOrderDetail(order.id);
+    }
+  };
+
+  const handleMoveStatus = async (order: Order, nextStatus: KanbanStatus) => {
+    setMenuOrderId(null);
+    if (order.status === nextStatus || updatingOrderId === order.id) return;
+    const prevOrders = orders;
+    setUpdatingOrderId(order.id);
+    setOrders((list) => list.map((o) => (o.id === order.id ? { ...o, status: nextStatus } : o)));
+    try {
+      await api.put(`/api/orders/${order.id}/status`, { status: nextStatus });
+      showToast?.(`Order ${order.external_id || `#${order.id}`} moved to ${nextStatus.replace('_', ' ')}`, 'success');
+      await fetchOrders();
+      onRefreshParent?.();
+    } catch (err: unknown) {
+      setOrders(prevOrders);
+      showToast?.(err instanceof Error ? err.message : 'Failed to update order status', 'error');
+    } finally {
+      setUpdatingOrderId(null);
     }
   };
 
@@ -108,7 +179,10 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
         ],
       };
 
-      await api.post('/api/orders', payload);
+      const idemKey = orderIdemKeyRef.current || newIdempotencyKey('ord');
+      orderIdemKeyRef.current = idemKey;
+      await api.post('/api/orders', payload, { idempotencyKey: idemKey });
+      orderIdemKeyRef.current = '';
       if (showToast) showToast('Order created successfully', 'success');
       setIsAddModalOpen(false);
       setNewCustomerName('');
@@ -118,7 +192,6 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
       fetchOrders();
       if (onRefreshParent) onRefreshParent();
     } catch (err: any) {
-      console.error(err);
       if (showToast) showToast(err.message || 'Error creating order', 'error');
     } finally {
       setIsSubmittingNew(false);
@@ -130,7 +203,7 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
       if (showToast) showToast('No orders to export', 'info');
       return;
     }
-    const headers = ['Order ID', 'Date', 'Customer', 'Courier', 'Total (BDT)', 'Status', 'Profit (BDT)'];
+    const headers = ['Order ID', 'Date', 'Customer', 'Courier', `Total (${currency})`, 'Status', `Profit (${currency})`];
     const rows = orders.map(o => [
       o.external_id || `ORD-${o.id}`,
       o.order_date,
@@ -138,21 +211,9 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
       o.courier || '',
       o.total ? (o.total / 100).toFixed(2) : '0',
       o.status,
-      (o as any).profit_taka ?? 'not a sale yet',
+      (o as any).profit_taka ?? (o.status === 'delivered' ? 'Restricted' : 'not a sale yet'),
     ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `orders_export_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const formatTaka = (amount?: number | null) => {
-    if (amount === undefined || amount === null) return '0';
-    return amount.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+    downloadCsvFile(`orders_export_${new Date().toISOString().split('T')[0]}.csv`, headers, rows);
   };
 
   const renderStatusBadge = (status: string) => {
@@ -190,19 +251,24 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
     const status = order.status;
 
     if (status === 'delivered') {
-      const val = profitTaka ?? 0;
+      if (profitTaka === null || profitTaka === undefined) {
+        return <span className="text-slate-400 italic text-xs">Restricted</span>;
+      }
       return (
-        <span className="font-mono font-semibold text-[#15803D]">
-          +{val >= 0 ? `৳${formatTaka(val)}` : `-৳${formatTaka(Math.abs(val))}`}
+        <span className={`font-mono tabular-nums font-semibold ${profitTaka >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
+          {profitTaka >= 0 ? `+${sym}${formatTaka(profitTaka)}` : `-${sym}${formatTaka(Math.abs(profitTaka))}`}
         </span>
       );
     }
 
     if (status === 'returned') {
+      if (profitTaka === null || profitTaka === undefined) {
+        return <span className="text-slate-400 italic text-xs">Restricted</span>;
+      }
       const val = profitTaka ? Math.abs(profitTaka) : 0;
       return (
-        <span className="font-mono font-semibold text-[#B91C1C]">
-          -৳{formatTaka(val)}
+        <span className="font-mono tabular-nums font-semibold text-[#B91C1C]">
+          -{sym}{formatTaka(val)}
         </span>
       );
     }
@@ -215,7 +281,7 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 w-full pb-12">
       {/* Header & Meta Bar */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
@@ -227,15 +293,39 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {/* Fernly Segmented View Switcher: Board | Table */}
+          <div className="inline-flex items-center rounded-full bg-card border border-border p-1 shadow-sm">
+            <button
+              type="button"
+              onClick={() => setViewMode('board')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                viewMode === 'board' ? 'fy-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Kanban className="w-3.5 h-3.5" />
+              <span>Board</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                viewMode === 'table' ? 'fy-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>Table</span>
+            </button>
+          </div>
+
           {/* Period Selector */}
-          <div className="inline-flex items-center bg-white border border-[#E5EAE7] rounded-xl p-1 shadow-2xs">
+          <div className="inline-flex items-center bg-card border border-border rounded-full p-1 shadow-sm">
             {(['this_month', 'quarter', 'year'] as const).map(p => (
               <button
                 key={p}
                 type="button"
                 onClick={() => setTimeRange(p)}
-                className={`px-3 py-1 text-sm font-medium rounded-lg transition-colors ${
-                  timeRange === p ? 'bg-[#025033] text-white shadow-2xs' : 'text-[#4B5563] hover:text-[#111827]'
+                className={`px-3 py-1 text-xs font-semibold rounded-full transition-colors ${
+                  timeRange === p ? 'fy-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {p === 'this_month' ? 'This month' : p === 'quarter' ? 'Quarter' : 'Year'}
@@ -246,7 +336,7 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
           <button
             type="button"
             onClick={handleExport}
-            className="px-3.5 py-2 text-sm font-medium text-[#025033] bg-white border border-[#E5EAE7] rounded-xl hover:bg-[#F9FAF8] transition-colors shadow-2xs"
+            className="fy-ghost px-3.5 py-2 text-xs font-semibold rounded-full transition-colors shadow-sm"
           >
             Export
           </button>
@@ -254,68 +344,204 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
           <button
             type="button"
             onClick={() => (onOpenOrderModal ? onOpenOrderModal() : setIsAddModalOpen(true))}
-            className="px-4 py-2 text-sm font-medium text-white bg-[#025033] hover:bg-[#033E28] rounded-xl transition-colors shadow-2xs flex items-center gap-1.5"
+            className="fy-primary px-4 py-2 text-xs font-semibold rounded-full transition-colors shadow-sm flex items-center gap-1.5"
           >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-            </svg>
+            <Plus className="w-3.5 h-3.5" />
             Add offline order
           </button>
         </div>
       </div>
 
-      {/* Main Container: Orders Table + Slide-Over Drawer */}
+      {/* Main Container: Kanban Board / Orders Table + Slide-Over Drawer */}
       <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Orders Table Panel */}
-        <div className={`${selectedOrder ? 'lg:col-span-8' : 'lg:col-span-12'} transition-all duration-200`}>
-          <div className="bg-white rounded-2xl border border-[#E5EAE7] shadow-2xs overflow-hidden">
-            {/* Multi-Filter Bar */}
-            <div className="p-4 border-b border-[#E5EAE7] grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 gap-3 bg-[#FAFCF9]">
-              {/* Search Bar */}
-              <div className="sm:col-span-2">
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search order ID or customer"
-                  className="w-full text-sm px-3.5 py-2 border border-[#D1D5DB] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#025033]"
-                />
-              </div>
-
-              {/* Status Dropdown */}
-              <div>
-                <select
-                  value={selectedStatus}
-                  onChange={(e) => setSelectedStatus(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-[#D1D5DB] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#025033]"
-                >
-                  <option value="all">Status: All statuses</option>
-                  <option value="delivered">Delivered</option>
-                  <option value="in_transit">In transit</option>
-                  <option value="returned">Returned</option>
-                  <option value="placed">Placed</option>
-                  <option value="cancelled">Cancelled</option>
-                </select>
-              </div>
-
-              {/* Courier Dropdown */}
-              <div>
-                <select
-                  value={selectedCourier}
-                  onChange={(e) => setSelectedCourier(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-[#D1D5DB] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#025033]"
-                >
-                  <option value="all">Courier: All couriers</option>
-                  <option value="pathao">Pathao</option>
-                  <option value="steadfast">Steadfast</option>
-                  <option value="redx">RedX</option>
-                  <option value="cash_others">Cash / Others</option>
-                </select>
-              </div>
+        <div className={`${selectedOrder ? 'lg:col-span-8' : 'lg:col-span-12'} transition-all duration-200 flex flex-col gap-4`}>
+          {/* Multi-Filter Bar */}
+          <div className="bg-card rounded-[20px] border border-border/70 shadow-[var(--fy-shadow)] p-3.5 grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 gap-3">
+            <div className="sm:col-span-2">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search order ID or customer"
+                className="w-full text-sm px-4 py-2 border border-border rounded-full bg-muted text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--fy-600)]"
+              />
             </div>
 
-            {/* Orders Table */}
-            <div className="overflow-x-auto">
+            <div>
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="w-full px-3.5 py-2 text-sm bg-muted border border-border rounded-full text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--fy-600)]"
+              >
+                <option value="all">Status: All statuses</option>
+                <option value="delivered">Delivered</option>
+                <option value="in_transit">In transit</option>
+                <option value="returned">Returned</option>
+                <option value="placed">Placed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+
+            <div>
+              <select
+                value={selectedCourier}
+                onChange={(e) => setSelectedCourier(e.target.value)}
+                className="w-full px-3.5 py-2 text-sm bg-muted border border-border rounded-full text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--fy-600)]"
+              >
+                <option value="all">Courier: All couriers</option>
+                <option value="pathao">Pathao</option>
+                <option value="steadfast">Steadfast</option>
+                <option value="redx">RedX</option>
+                <option value="cash_others">Cash / Others</option>
+              </select>
+            </div>
+          </div>
+
+          {viewMode === 'board' ? (
+            <div className="fy-kanban fy-noscroll">
+              {KANBAN_COLS.map((col) => {
+                const colOrders = orders.filter((o) =>
+                  col.id === 'returned' ? o.status === 'returned' || o.status === 'cancelled' : o.status === col.id
+                );
+                const isOver = overCol === col.id;
+                return (
+                  <section
+                    key={col.id}
+                    aria-label={col.label}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setOverCol(col.id);
+                    }}
+                    onDragLeave={() => setOverCol((cur) => (cur === col.id ? null : cur))}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setOverCol(null);
+                      const dropped = orders.find((o) => o.id === dragOrderId);
+                      setDragOrderId(null);
+                      if (dropped) handleMoveStatus(dropped, col.id);
+                    }}
+                    className={`rounded-[20px] p-3.5 transition-colors ${
+                      isOver
+                        ? 'bg-[var(--fy-soft)] shadow-[inset_0_0_0_2px_var(--fy-400)]'
+                        : 'bg-[color-mix(in_srgb,hsl(var(--card))_72%,transparent)] shadow-[inset_0_0_0_1px_hsl(var(--border))]'
+                    }`}
+                  >
+                    <header className="mb-3 flex items-center gap-2 px-1">
+                      <span
+                        aria-hidden="true"
+                        className="h-2.5 w-2.5 rounded-full shrink-0"
+                        style={{ background: col.dot }}
+                      />
+                      <h2 className="text-[14.5px] font-semibold tracking-[-0.015em] text-foreground">
+                        {col.label}
+                      </h2>
+                      <span className="ml-auto min-w-7 rounded-full bg-card px-2 py-0.5 text-center text-[12px] font-semibold text-foreground shadow-[inset_0_0_0_1px_hsl(var(--border))]">
+                        {colOrders.length}
+                      </span>
+                    </header>
+
+                    <div className="flex flex-col gap-2.5">
+                      {loading && orders.length === 0 ? (
+                        <div className="rounded-[14px] px-3 py-6 text-center text-xs text-muted-foreground">
+                          Loading orders...
+                        </div>
+                      ) : colOrders.length === 0 ? (
+                        <p className="rounded-[14px] px-3 py-6 text-center text-[12.5px] text-[var(--fy-faint)] shadow-[inset_0_0_0_1.5px_hsl(var(--border))]">
+                          {searchQuery ? 'No matches here' : 'Drop an order here'}
+                        </p>
+                      ) : (
+                        colOrders.map((order) => {
+                          const srcTag = getSourceTag(order.source, order.courier);
+                          const isSelected = selectedOrder?.id === order.id;
+                          return (
+                            <article
+                              key={order.id}
+                              draggable
+                              onDragStart={() => setDragOrderId(order.id)}
+                              onDragEnd={() => {
+                                setDragOrderId(null);
+                                setOverCol(null);
+                              }}
+                              onClick={() => handleRowClick(order)}
+                              className={`relative cursor-pointer rounded-[16px] bg-card p-3.5 transition-shadow hover:shadow-[var(--fy-pop)] ${
+                                isSelected
+                                  ? 'ring-2 ring-[var(--fy-600)] shadow-[var(--fy-pop)]'
+                                  : 'shadow-[var(--fy-shadow)]'
+                              } ${dragOrderId === order.id ? 'opacity-60' : ''}`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-[6px] text-[10.5px] font-bold border ${srcTag.className}`}
+                                >
+                                  {srcTag.label}
+                                </span>
+                                <div className="relative" onClick={(e) => e.stopPropagation()}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setMenuOrderId((cur) => (cur === order.id ? null : order.id))}
+                                    aria-label="Move order status"
+                                    className="fy-focus grid h-7 w-7 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground transition"
+                                  >
+                                    <Ellipsis className="w-4 h-4" />
+                                  </button>
+                                  {menuOrderId === order.id && (
+                                    <div className="absolute right-0 top-full mt-1 z-40 w-40 rounded-[14px] bg-card p-1.5 shadow-[var(--fy-pop)]">
+                                      <p className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                                        <ArrowRightLeft className="w-3 h-3" /> Move to
+                                      </p>
+                                      {KANBAN_COLS.map((target) => (
+                                        <button
+                                          key={target.id}
+                                          type="button"
+                                          disabled={order.status === target.id}
+                                          onClick={() => handleMoveStatus(order, target.id)}
+                                          className={`flex w-full items-center gap-2 rounded-[9px] px-2.5 py-1.5 text-left text-[12.5px] font-medium transition ${
+                                            order.status === target.id
+                                              ? 'bg-[var(--fy-soft)] text-[var(--fy-strong)]'
+                                              : 'text-foreground hover:bg-muted'
+                                          }`}
+                                        >
+                                          <span
+                                            className="h-2 w-2 rounded-full"
+                                            style={{ background: target.dot }}
+                                          />
+                                          <span>{target.label}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+
+                              <h3 className="mt-2 text-[14.5px] font-semibold leading-snug text-foreground truncate">
+                                {order.customer_name || 'Walk-in Customer'}
+                              </h3>
+                              <p className="text-[11.5px] font-mono text-[var(--fy-text)] mt-0.5">
+                                {order.external_id || `ORD-${order.id}`}
+                              </p>
+
+                              <div className="mt-3 pt-2.5 border-t border-border/70 flex items-center justify-between gap-2 text-[12px]">
+                                <span className="inline-flex items-center gap-1 text-muted-foreground">
+                                  <Calendar className="w-3 h-3" />
+                                  {order.order_date}
+                                </span>
+                                <span className="font-mono font-bold text-foreground">
+                                  {sym}{formatTaka(order.total / 100)}
+                                </span>
+                              </div>
+                            </article>
+                          );
+                        })
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="bg-card rounded-[20px] border border-border/70 shadow-[var(--fy-shadow)] overflow-hidden">
+              {/* Orders Table */}
+              <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-[#FAFCF9] text-xs font-bold text-slate-600 uppercase tracking-wider border-b border-[#E5EAE7]">
                   <tr>
@@ -323,7 +549,7 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
                     <th scope="col" className="px-5 py-3.5">DATE</th>
                     <th scope="col" className="px-5 py-3.5">CUSTOMER</th>
                     <th scope="col" className="px-5 py-3.5">COURIER</th>
-                    <th scope="col" className="px-5 py-3.5">VALUE</th>
+                    <th scope="col" className="px-5 py-3.5 text-right">VALUE</th>
                     <th scope="col" className="px-5 py-3.5">STATUS</th>
                     <th scope="col" className="px-5 py-3.5 text-right">PROFIT ON ORDER</th>
                   </tr>
@@ -335,6 +561,12 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
                         Loading orders...
                       </td>
                     </tr>
+                  ) : loadError && orders.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-5 py-8 text-center text-xs text-rose-700 font-medium">
+                        {loadError}
+                      </td>
+                    </tr>
                   ) : orders.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="px-5 py-12 text-center text-xs text-[#6B7280]">
@@ -344,6 +576,7 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
                   ) : (
                     orders.map(order => {
                       const isSelected = selectedOrder?.id === order.id;
+                      const srcTag = getSourceTag(order.source, order.courier);
 
                       return (
                         <tr
@@ -357,7 +590,14 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
                         >
                           {/* ORDER ID */}
                           <td className="px-5 py-3.5 font-mono font-bold text-[#025033]">
-                            {order.external_id || `ORD-${order.id}`}
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span>{order.external_id || `ORD-${order.id}`}</span>
+                              <span
+                                className={`inline-flex items-center px-1.5 py-0.5 rounded-full font-sans text-[10px] font-bold border ${srcTag.className}`}
+                              >
+                                {srcTag.label}
+                              </span>
+                            </div>
                           </td>
 
                           {/* DATE */}
@@ -376,15 +616,15 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
                           </td>
 
                           {/* VALUE */}
-                          <td className="px-5 py-3.5 font-semibold text-[#111827]">
-                            ৳{formatTaka(order.total / 100)}
+                          <td className="px-5 py-3.5 text-right font-semibold text-[#111827] font-mono tabular-nums whitespace-nowrap">
+                            {sym}{formatTaka(order.total / 100)}
                           </td>
 
                           {/* STATUS */}
                           <td className="px-5 py-3.5">{renderStatusBadge(order.status)}</td>
 
                           {/* PROFIT ON ORDER */}
-                          <td className="px-5 py-3.5 text-right">{renderProfitBadge(order)}</td>
+                          <td className="px-5 py-3.5 text-right whitespace-nowrap">{renderProfitBadge(order)}</td>
                         </tr>
                       );
                     })
@@ -404,6 +644,7 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
               </div>
             </div>
           </div>
+          )}
         </div>
 
         {/* Slide-Over Order Detail Drawer (4 of 12 columns on lg) */}
@@ -445,14 +686,25 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
                     <div key={idx} className="p-2.5 bg-[#FAFCF9] rounded-xl border border-[#E5EAE7]">
                       <div className="flex justify-between items-start">
                         <div className="font-semibold text-[#111827]">{it.product_name}</div>
-                        <div className="font-bold text-[#111827]">৳{it.line_total.toLocaleString()}</div>
+                        <div className="font-bold text-[#111827]">{sym}{it.line_total.toLocaleString()}</div>
                       </div>
-                      <div className="flex items-center gap-2 mt-1">
-                        <span className="px-1.5 py-0.2 rounded bg-white text-[10px] font-mono text-[#4B5563] border border-[#D1D5DB]">
+                      <div className="flex items-center gap-2 mt-1 flex-wrap">
+                        <span className="px-1.5 py-0.5 rounded bg-white text-[10px] font-mono text-[#4B5563] border border-[#D1D5DB]">
                           {it.sku || 'SKU'}
                         </span>
-                        <span className="text-[11px] text-[#6B7280]">
-                          {it.qty} × ৳{it.unit_price} · cost ৳{it.unit_cost || 0} ({it.cost_date_label || 'dated price'})
+                        {it.product_source && (() => {
+                          const pTag = getSourceTag(it.product_source, selectedOrder.courier);
+                          return (
+                            <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${pTag.className}`}>
+                              {pTag.label}
+                            </span>
+                          );
+                        })()}
+                        <span className="text-[11px] text-[#6B7280] tabular-nums">
+                          {it.qty} × {sym}{it.unit_price}
+                          {it.unit_cost !== null && it.unit_cost !== undefined
+                            ? ` · cost ${sym}${it.unit_cost} (${it.cost_date_label || 'dated price'})`
+                            : ' · cost restricted'}
                         </span>
                       </div>
                     </div>
@@ -489,20 +741,20 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
                   <div className="flex justify-between">
                     <span className="text-[#4B5563]">Delivery charge</span>
                     <span className="text-[#DC2626] font-medium">
-                      -৳{selectedOrder.courier_charges_breakdown?.delivery_charge ?? 0}
+                      -{sym}{selectedOrder.courier_charges_breakdown?.delivery_charge ?? 0}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[#4B5563]">COD fee</span>
                     <span className="text-[#DC2626] font-medium">
-                      -৳{selectedOrder.courier_charges_breakdown?.cod_fee || 0}
+                      -{sym}{selectedOrder.courier_charges_breakdown?.cod_fee || 0}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[#4B5563]">Return charge</span>
                     <span className={selectedOrder.status === 'returned' ? 'text-[#DC2626] font-medium' : 'text-[#6B7280] italic'}>
                       {selectedOrder.status === 'returned'
-                        ? `-৳${selectedOrder.courier_charges_breakdown?.return_fee ?? 0}`
+                        ? `-${sym}${selectedOrder.courier_charges_breakdown?.return_fee ?? 0}`
                         : 'no return leg on this order'}
                     </span>
                   </div>
@@ -517,32 +769,34 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
                 <div className="space-y-1.5 p-3 bg-[#FAFCF9] rounded-xl border border-[#E5EAE7]">
                   <div className="flex justify-between">
                     <span className="text-[#4B5563]">Delivered value</span>
-                    <span className="text-[#10B981] font-semibold">
-                      ৳{selectedOrder.waterfall?.delivered_value || 0}
+                    <span className="text-[#10B981] font-semibold font-mono tabular-nums">
+                      {sym}{selectedOrder.waterfall?.delivered_value || 0}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[#4B5563]">Cost of goods sold</span>
-                    <span className="text-[#DC2626] font-medium">
-                      -৳{selectedOrder.waterfall?.cogs || 0}
+                    <span className="text-[#DC2626] font-medium font-mono tabular-nums">
+                      {selectedOrder.waterfall?.cogs === null || selectedOrder.waterfall?.cogs === undefined
+                        ? 'Restricted'
+                        : `-${sym}${selectedOrder.waterfall.cogs}`}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[#4B5563]">Courier charges</span>
-                    <span className="text-[#DC2626] font-medium">
-                      -৳{selectedOrder.waterfall?.courier_charges || 0}
+                    <span className="text-[#DC2626] font-medium font-mono tabular-nums">
+                      -{sym}{selectedOrder.waterfall?.courier_charges || 0}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[#4B5563]">Packaging</span>
-                    <span className="text-[#DC2626] font-medium">
-                      -৳{selectedOrder.waterfall?.packaging || 0}
+                    <span className="text-[#DC2626] font-medium font-mono tabular-nums">
+                      -{sym}{selectedOrder.waterfall?.packaging || 0}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-[#4B5563]">Ad spend mapped to these SKUs</span>
-                    <span className="text-[#DC2626] font-medium">
-                      -৳{selectedOrder.waterfall?.ad_spend || 0}
+                    <span className="text-[#DC2626] font-medium font-mono tabular-nums">
+                      -{sym}{selectedOrder.waterfall?.ad_spend || 0}
                     </span>
                   </div>
                 </div>
@@ -552,11 +806,13 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
             {/* Pinned Bottom Banner */}
             <div className="p-4 bg-[#0B3B24] text-white flex items-center justify-between">
               <span className="font-bold text-xs uppercase tracking-wider">NET ON THIS ORDER</span>
-              <span className="font-extrabold text-base">
+              <span className="font-extrabold text-base font-mono tabular-nums">
                 {selectedOrder.waterfall?.net_profit !== null && selectedOrder.waterfall?.net_profit !== undefined ? (
                   selectedOrder.waterfall.net_profit >= 0
-                    ? `+৳${selectedOrder.waterfall.net_profit.toLocaleString()}`
-                    : `-৳${Math.abs(selectedOrder.waterfall.net_profit).toLocaleString()}`
+                    ? `+${sym}${selectedOrder.waterfall.net_profit.toLocaleString()}`
+                    : `-${sym}${Math.abs(selectedOrder.waterfall.net_profit).toLocaleString()}`
+                ) : selectedOrder.status === 'delivered' || selectedOrder.status === 'returned' ? (
+                  'Restricted'
                 ) : (
                   'not a sale yet'
                 )}
@@ -570,7 +826,7 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
 
       {/* Add Offline Order Modal */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-2xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#E5EAE7]">
             <h3 className="text-base font-bold text-[#111827] mb-1">Add Offline Order</h3>
             <p className="text-xs text-[#6B7280] mb-4">
@@ -590,7 +846,7 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-[#374151] mb-1">Phone Number</label>
                   <input
@@ -639,7 +895,7 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-[#374151] mb-1">Quantity</label>
                   <input
@@ -651,7 +907,7 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast }: Ord
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-[#374151] mb-1">Price (৳)</label>
+                  <label className="block font-semibold text-[#374151] mb-1">Price ({sym})</label>
                   <input
                     type="number"
                     min={0}

@@ -1,0 +1,13 @@
+[
+  {"name":"Double-Entry Core","badge":"LEDGER","detail":"Balanced Journals"},
+  {"name":"USD · EUR · GBP","badge":"FX LIVE","detail":"11 Currencies"},
+  {"name":"Steadfast Courier","badge":"COD","detail":"Auto-Reconciled"},
+  {"name":"Pathao Parcel","badge":"TRACK","detail":"Live Remittance"},
+  {"name":"POS Retail Register","badge":"POS","detail":"Instant Receipts"},
+  {"name":"WhatsApp OCR Bot","badge":"CHAT","detail":"2-Step Verified"},
+  {"name":"Trial Balance","badge":"AUDIT","detail":"Real-Time Books"},
+  {"name":"Rule 9 Equity","badge":"CLEAN","detail":"Withdrawals Isolated"},
+  {"name":"Cited AI Analyst","badge":"AI","detail":"Source-Backed"},
+  {"name":"SKU COGS Locking","badge":"MARGIN","detail":"Versioned Costing"},
+  {"name":"CSV & Report Export","badge":"EXPORT","detail":"Formula Sanitized"}
+]

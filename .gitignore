@@ -53,3 +53,7 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# AI coding agent skills & local metadata
+.agents/
+skills-lock.json

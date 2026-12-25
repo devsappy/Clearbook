@@ -3,6 +3,7 @@
 import React from 'react';
 import { CloseIcon } from './icons';
 import { CourierReturnItem } from '@/types';
+import { useEscapeKey } from '@/lib/useEscapeKey';
 
 interface CourierReturnModalProps {
   isOpen: boolean;
@@ -11,13 +12,14 @@ interface CourierReturnModalProps {
 }
 
 export function CourierReturnModal({ isOpen, onClose, courierData }: CourierReturnModalProps) {
+  useEscapeKey(isOpen && Boolean(courierData), onClose);
   if (!isOpen || !courierData) return null;
 
   const m6 = courierData.months_6;
   const y1 = courierData.year_1;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
       <div className="bg-[#FFFFFF] border border-[#CAE4D8] rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col">
         {/* Modal Header */}
         <div className="px-6 py-5 border-b border-[#E5EAE7] flex items-center justify-between bg-[#FAFCF9]">
@@ -61,7 +63,7 @@ export function CourierReturnModal({ isOpen, onClose, courierData }: CourierRetu
           </div>
 
           {/* 6 Months Comparison Box */}
-          <div className="bg-white border border-[#E5EAE7] rounded-2xl p-4.5 shadow-2xs">
+          <div className="bg-white border border-[#E5EAE7] rounded-2xl p-4.5 shadow-sm">
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-bold text-[#025033] uppercase tracking-wider">
                 6 Months Performance
@@ -85,7 +87,7 @@ export function CourierReturnModal({ isOpen, onClose, courierData }: CourierRetu
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div className="p-2.5 rounded-xl bg-red-50/70 border border-red-200">
                 <span className="text-[10px] font-bold text-red-800 uppercase tracking-wider block">
                   Regular Return %
@@ -113,7 +115,7 @@ export function CourierReturnModal({ isOpen, onClose, courierData }: CourierRetu
           </div>
 
           {/* 1 Year Comparison Box */}
-          <div className="bg-white border border-[#E5EAE7] rounded-2xl p-4.5 shadow-2xs">
+          <div className="bg-white border border-[#E5EAE7] rounded-2xl p-4.5 shadow-sm">
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-bold text-[#025033] uppercase tracking-wider">
                 1 Year Performance (Long-term)
@@ -137,7 +139,7 @@ export function CourierReturnModal({ isOpen, onClose, courierData }: CourierRetu
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div className="p-2.5 rounded-xl bg-red-50/70 border border-red-200">
                 <span className="text-[10px] font-bold text-red-800 uppercase tracking-wider block">
                   Regular Return %
@@ -174,7 +176,7 @@ export function CourierReturnModal({ isOpen, onClose, courierData }: CourierRetu
         <div className="px-6 py-3.5 bg-[#FAFCF9] border-t border-[#E5EAE7] flex justify-end">
           <button
             onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-[#025033] hover:bg-[#05572F] text-white text-xs font-bold transition shadow-xs"
+            className="px-5 py-2 rounded-xl bg-[#025033] hover:bg-[#05572F] text-white text-xs font-bold transition shadow-sm"
           >
             Close Analysis
           </button>

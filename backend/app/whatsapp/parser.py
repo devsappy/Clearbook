@@ -36,11 +36,14 @@ def is_no(text: str) -> bool:
     return 'না' in tokens or bool(tokens & NO_WORDS)
 
 def extract_amount(text: str) -> Optional[int]:
-    """Extract single unambiguous amount in poisha from message."""
+    """Extract single unambiguous amount in minor units from message."""
     clean = bn_to_ascii_digits(text).lower()
-    
-    # Match patterns like: 5000 tk, 5000tk, 5000/-, 5000 টাকা
-    matches = re.findall(r'(?:^|[^\d.,])(\d[\d,]*(?:\.\d+)?)\s*(?:tk|taka|টাকা|\/-|\/=)?', clean)
+
+    # Match patterns like: $500, €99, £40, ₹500, ৳500, 5000 tk, 500 USD, 500/-, 5000 টাকা
+    matches = re.findall(
+        r'(?:^|[^\d.])(?:[$€£₹¥৳]|usd|eur|gbp|bdt|inr|aed|sar|cad|aud|sgd|jpy)?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:usd|eur|gbp|bdt|inr|aed|sar|cad|aud|sgd|jpy|tk|taka|টাকা|\/-|\/=)?',
+        clean,
+    )
     candidates = []
     for m in matches:
         raw = m.replace(',', '').strip()

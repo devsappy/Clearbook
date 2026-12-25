@@ -8,11 +8,13 @@ different sheet cannot be paid twice (settlement_once unique index + dedupe chec
 import hashlib
 import json
 from typing import Dict, Any, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, File, Form, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, File, Form, UploadFile, Request
 from pydantic import BaseModel
 from app.api.auth import get_current_user
 from app.domain import courier_map
 from app.domain.settlements import prepare_records, commit_settlement, recent_uploads
+from app.lib.security import read_upload_bytes_limited
+from app.lib.idempotency import execute_idempotent
 from app.db.session import all as db_all
 
 router = APIRouter(prefix="/api/settlements", tags=["Courier Settlements"])
@@ -31,7 +33,7 @@ class PreviewBody(BaseModel):
 
 
 @router.get("/couriers")
-async def list_couriers(current: Dict[str, Any] = Depends(get_current_user)):
+def list_couriers(current: Dict[str, Any] = Depends(get_current_user)):
     """
     GET /api/settlements/couriers
     → {"couriers": [{"key": "steadfast", "display_name": "Steadfast",
@@ -66,7 +68,7 @@ async def preview_upload(
       }
     """
     m_id = current["merchantId"]
-    data = await file.read()
+    data = await read_upload_bytes_limited(file)
     try:
         raw_rows, file_warnings = courier_map.parse_file_bytes(data, file.filename or 'sheet.csv')
         result = prepare_records(raw_rows, courier)
@@ -78,7 +80,7 @@ async def preview_upload(
 
 
 @router.post("/preview-json")
-async def preview_json(body: PreviewBody, current: Dict[str, Any] = Depends(get_current_user)):
+def preview_json(body: PreviewBody, current: Dict[str, Any] = Depends(get_current_user)):
     """
     POST /api/settlements/preview-json
     Body: {"courier": "redx", "rows": [{"Tracking ID": "...", "Status": "Delivered", ...}, ...]}
@@ -139,9 +141,11 @@ def _match_summary(merchant_id: int, rows: List[Dict[str, Any]]) -> Dict[str, An
             r_copy['recommended_action'] = 'resolve'
             disputed_rows.append(r_copy)
         elif cod < (o.get('cod_amount') or 0):
-            diff = ((o.get('cod_amount') or 0) - cod) / 100.0
+            from app.lib.money import format_money
+            from app.domain.merchants import merchant_currency
+            short_minor = (o.get('cod_amount') or 0) - cod
             r_copy['match_status'] = 'disputed'
-            r_copy['discrepancy_reason'] = f"Settled ৳{diff:,.0f} short"
+            r_copy['discrepancy_reason'] = f"Settled {format_money(short_minor, merchant_currency(merchant_id), show_decimals=False)} short"
             r_copy['recommended_action'] = 'resolve'
             disputed_rows.append(r_copy)
         elif r.get('return_charge', 0) > 0 and o['status'] == 'delivered':
@@ -188,7 +192,7 @@ def _match_summary(merchant_id: int, rows: List[Dict[str, Any]]) -> Dict[str, An
 
 
 @router.get("/receivables-summary")
-async def get_receivables_summary(
+def get_receivables_summary(
     period: Optional[str] = "this_month",
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
@@ -200,8 +204,26 @@ async def get_receivables_summary(
     """
     m_id = current["merchantId"]
     t = today()
-    f_d = from_date or month_start(t)
-    t_d = to_date or t
+    if from_date and to_date:
+        f_d, t_d = from_date, to_date
+    elif period in ("quarter", "this_quarter"):
+        cur_year = int(t[:4])
+        cur_month = int(t[5:7])
+        q_start_m = ((cur_month - 1) // 3) * 3 + 1
+        f_d, t_d = f"{cur_year}-{q_start_m:02d}-01", to_date or t
+    elif period in ("year", "this_year"):
+        f_d, t_d = f"{t[:4]}-01-01", to_date or t
+    elif period == "last_month":
+        import calendar
+        cur_year = int(t[:4])
+        cur_month = int(t[5:7])
+        lm = cur_month - 1 if cur_month > 1 else 12
+        ly = cur_year if cur_month > 1 else cur_year - 1
+        _, last_day = calendar.monthrange(ly, lm)
+        f_d, t_d = f"{ly}-{lm:02d}-01", f"{ly}-{lm:02d}-{last_day:02d}"
+    else:
+        f_d = from_date or month_start(t)
+        t_d = to_date or t
 
     # 1. Held at couriers by courier party
     receivable_rows = db_all(
@@ -287,7 +309,7 @@ async def get_receivables_summary(
 
 
 @router.post("/commit")
-async def commit(body: CommitBody, current: Dict[str, Any] = Depends(get_current_user)):
+def commit(body: CommitBody, request: Request, current: Dict[str, Any] = Depends(get_current_user)):
     """
     POST /api/settlements/commit
     Body:
@@ -309,35 +331,41 @@ async def commit(body: CommitBody, current: Dict[str, Any] = Depends(get_current
     """
     m_id = current["merchantId"]
     actor = current["actor"]
-    try:
-        rows = body.rows
-        needs_norm = any(rec for rec in rows if ('consignment_id' not in (rec or {})))
-        if needs_norm:
-            prepared = prepare_records(rows, body.courier)
-            prepared_rows = prepared['rows']
-        else:
-            prepared_rows = rows
-    except ValueError as err:
-        raise HTTPException(status_code=400, detail=str(err))
+    role = current["user"].get("role")
+    idem_key = request.headers.get("Idempotency-Key") or request.headers.get("X-Idempotency-Key")
 
-    sha = hashlib.sha256(
-        json.dumps(prepared_rows, sort_keys=True, default=str).encode('utf-8')
-    ).hexdigest()
-    filename = body.filename or f"{body.courier}-{sha[:8]}.csv"
+    def _run():
+        try:
+            rows = body.rows
+            needs_norm = any(rec for rec in rows if ('consignment_id' not in (rec or {})))
+            if needs_norm:
+                prepared = prepare_records(rows, body.courier)
+                prepared_rows = prepared['rows']
+            else:
+                prepared_rows = rows
+        except ValueError as err:
+            raise HTTPException(status_code=400, detail=str(err))
 
-    try:
-        result = commit_settlement(
-            m_id, prepared_rows, body.courier, filename, sha,
-            {'source': 'courier_sheet_upload', 'actor': actor},
-            deposit_account_id=body.deposit_account_id,
-        )
-    except ValueError as err:
-        raise HTTPException(status_code=400, detail=str(err))
-    return {"ok": True, **result}
+        sha = hashlib.sha256(
+            json.dumps(prepared_rows, sort_keys=True, default=str).encode('utf-8')
+        ).hexdigest()
+        filename = body.filename or f"{body.courier}-{sha[:8]}.csv"
+
+        try:
+            result = commit_settlement(
+                m_id, prepared_rows, body.courier, filename, sha,
+                {'source': 'courier_sheet_upload', 'actor': actor, 'role': role},
+                deposit_account_id=body.deposit_account_id,
+            )
+        except ValueError as err:
+            raise HTTPException(status_code=400, detail=str(err))
+        return {"ok": True, **result}
+
+    return execute_idempotent(m_id, "POST:/api/settlements/commit", idem_key, _run)
 
 
 @router.get("")
-async def list_settlements(current: Dict[str, Any] = Depends(get_current_user)):
+def list_settlements(current: Dict[str, Any] = Depends(get_current_user)):
     """
     GET /api/settlements → recent uploads with row stats.
     {"uploads": [{"id", "kind", "courier", "filename", "status", "row_count",

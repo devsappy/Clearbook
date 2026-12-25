@@ -96,22 +96,46 @@ def get_supplier_statement(merchant_id: int, supplier_id: int) -> Dict[str, Any]
     net_bal = int(bal_row['net_bal']) if bal_row else 0
     net_payable = -net_bal if net_bal < 0 else 0
 
-    # 2. Group purchase batches by batch_no
-    purchases = all(
+    # 2. Group purchase batches by batch_no in Python (cross-DB compatible with SQLite & PostgreSQL)
+    raw_purchases = all(
         """
-        SELECT COALESCE(pur.batch_no, 'PB-' || printf('%04d', pur.id)) AS batch_no,
-               pur.purchase_date,
-               COUNT(pur.id) AS items_count,
-               SUM(pur.qty * pur.unit_cost) AS total_value_poisha,
-               GROUP_CONCAT(p.name || ' ×' || pur.qty, ', ') AS items_summary
+        SELECT pur.id, pur.batch_no, pur.purchase_date, pur.qty, pur.unit_cost,
+               p.name AS product_name
         FROM purchases pur
         JOIN products p ON p.id = pur.product_id
         WHERE pur.merchant_id = ? AND pur.supplier_id = ?
-        GROUP BY COALESCE(pur.batch_no, 'PB-' || printf('%04d', pur.id)), pur.purchase_date
         ORDER BY pur.purchase_date ASC, pur.id ASC
         """,
         merchant_id, supplier_id
     )
+    grouped_batches: Dict[tuple, Dict[str, Any]] = {}
+    for row in raw_purchases:
+        bno = row['batch_no'] or f"PB-{int(row['id']):04d}"
+        pdate = row['purchase_date']
+        gkey = (bno, pdate)
+        if gkey not in grouped_batches:
+            grouped_batches[gkey] = {
+                'batch_no': bno,
+                'purchase_date': pdate,
+                'items_count': 0,
+                'total_value_poisha': 0,
+                'items_parts': [],
+            }
+        grp = grouped_batches[gkey]
+        grp['items_count'] += 1
+        grp['total_value_poisha'] += int(row['qty']) * int(row['unit_cost'])
+        grp['items_parts'].append(f"{row['product_name']} ×{row['qty']}")
+
+    purchases = [
+        {
+            'batch_no': g['batch_no'],
+            'purchase_date': g['purchase_date'],
+            'items_count': g['items_count'],
+            'total_value_poisha': g['total_value_poisha'],
+            'items_summary': ", ".join(g['items_parts']),
+        }
+        for g in grouped_batches.values()
+    ]
 
     # 3. Total payments made to this supplier
     paid_row = one(
@@ -160,7 +184,8 @@ def get_supplier_statement(merchant_id: int, supplier_id: int) -> Dict[str, Any]
                pur.batch_no
         FROM journal_lines l
         JOIN journals j ON j.id = l.journal_id
-        LEFT JOIN cash_accounts ca ON ca.id = CAST(l.party AS INTEGER)
+        LEFT JOIN journal_lines l_cash ON l_cash.journal_id = j.id AND l_cash.account = 'cash'
+        LEFT JOIN cash_accounts ca ON CAST(ca.id AS TEXT) = l_cash.party
         LEFT JOIN purchases pur ON pur.id = j.purchase_id
         WHERE l.merchant_id = ? AND l.account = 'supplier_payable' AND l.party = ?
         ORDER BY j.entry_date ASC, j.id ASC

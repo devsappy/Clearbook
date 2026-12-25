@@ -11,7 +11,7 @@ CREATE TABLE merchants (
   id           INTEGER PRIMARY KEY,
   name         TEXT NOT NULL,
   api_key      TEXT NOT NULL UNIQUE,
-  settings     TEXT NOT NULL DEFAULT '{"currency": "BDT", "timezone": "Asia/Dhaka", "stuck_parcel_threshold_days": 5, "unsettled_cod_window_days": 10, "duplicate_window_hours": 72, "daily_summary": {"enabled": true, "time": "21:00"}}',
+  settings     TEXT NOT NULL DEFAULT '{"currency": "USD", "timezone": "UTC", "stuck_parcel_threshold_days": 5, "unsettled_cod_window_days": 10, "duplicate_window_hours": 72, "daily_summary": {"enabled": true, "time": "21:00"}}',
   status       TEXT NOT NULL DEFAULT 'active',
   paused_reason TEXT,
   plan         TEXT NOT NULL DEFAULT 'starter',
@@ -48,6 +48,31 @@ CREATE TABLE sessions (
   last_active_at     TEXT,
   created_at         TEXT NOT NULL,
   expires_at         TEXT NOT NULL
+);
+CREATE INDEX sessions_user ON sessions(user_id);
+
+CREATE TABLE password_resets (
+  token_hash   TEXT PRIMARY KEY,
+  user_id      INTEGER NOT NULL REFERENCES users(id),
+  expires_at   TEXT NOT NULL,
+  used_at      TEXT,
+  created_at   TEXT NOT NULL
+);
+CREATE INDEX password_resets_user ON password_resets(user_id);
+
+CREATE TABLE webhook_deliveries (
+  delivery_key TEXT PRIMARY KEY,
+  provider     TEXT NOT NULL,
+  merchant_id  INTEGER,
+  received_at  TEXT NOT NULL
+);
+
+CREATE TABLE idempotency_keys (
+  idem_key      TEXT PRIMARY KEY,
+  merchant_id   INTEGER NOT NULL REFERENCES merchants(id),
+  endpoint      TEXT NOT NULL,
+  response_json TEXT NOT NULL,
+  created_at    TEXT NOT NULL
 );
 
 -- Bank accounts, mobile wallets and physical cash. Balances live in the ledger (account 'cash').
@@ -181,6 +206,7 @@ CREATE TABLE orders (
   UNIQUE (merchant_id, external_id)
 );
 CREATE INDEX orders_status ON orders(merchant_id, status);
+CREATE INDEX orders_merchant_date ON orders(merchant_id, order_date);
 CREATE INDEX orders_consignment ON orders(merchant_id, courier, consignment_id);
 CREATE INDEX orders_phone ON orders(merchant_id, customer_phone);
 

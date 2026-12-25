@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { CloseIcon, PlusIcon } from './icons';
+import { CloseIcon, PlusIcon, FileTextIcon, CameraIcon } from './icons';
 import { Product, SupplierItem } from '@/types';
 import { api, apiSuppliers } from '@/lib/api';
+import { useCurrency } from '@/lib/currencyContext';
+import { useEscapeKey } from '@/lib/useEscapeKey';
 
 interface PurchaseModalProps {
   isOpen: boolean;
@@ -13,6 +15,8 @@ interface PurchaseModalProps {
 }
 
 export function PurchaseModal({ isOpen, onClose, products, onSuccess }: PurchaseModalProps) {
+  useEscapeKey(isOpen, onClose);
+  const { symbol } = useCurrency();
   const [suppliers, setSuppliers] = useState<SupplierItem[]>([]);
   const [supplierId, setSupplierId] = useState<number | ''>('');
   const [productId, setProductId] = useState<number>(products[0]?.id || 1);
@@ -34,14 +38,20 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
   const [newSupPhone, setNewSupPhone] = useState('');
 
   useEffect(() => {
+    if (products.length > 0 && !products.some((p) => p.id === productId)) {
+      setProductId(products[0].id);
+    }
+  }, [products, productId]);
+
+  useEffect(() => {
     if (isOpen) {
       apiSuppliers
         .list()
         .then((res) => {
           const list = res.suppliers || [];
           setSuppliers(list);
-          if (list.length > 0 && !supplierId) {
-            setSupplierId(list[0].id);
+          if (list.length > 0) {
+            setSupplierId((prev) => prev || list[0].id);
           }
         })
         .catch(() => {});
@@ -78,8 +88,9 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
       setShowAddSupplier(false);
       setNewSupName('');
       setNewSupPhone('');
+      setError(null);
     } catch (err: any) {
-      alert(err.message || 'Failed to add supplier');
+      setError(err.message || 'Failed to add supplier');
     }
   };
 
@@ -117,7 +128,7 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
       <div className="bg-[#FFFFFF] border border-[#CAE4D8] rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-6 py-4.5 border-b border-[#E5EAE7] flex items-center justify-between bg-[#FAFCF9]">
@@ -188,7 +199,7 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
                 <option value="">Select a supplier (or cash purchase)</option>
                 {suppliers.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} {s.phone ? `(${s.phone})` : ''} · Payable: ৳{Math.round(s.payable_balance_taka || 0)}
+                    {s.name} {s.phone ? `(${s.phone})` : ''} · Payable: {symbol.trim()}{Math.round(s.payable_balance_taka || 0)}
                   </option>
                 ))}
               </select>
@@ -212,7 +223,7 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
           </div>
 
           {/* Quantity & Unit Cost */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-[#025033] mb-1">Quantity Received</label>
               <input
@@ -226,7 +237,7 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-[#025033] mb-1">Unit Cost (৳)</label>
+              <label className="block text-xs font-bold text-[#025033] mb-1">Unit Cost ({symbol.trim()})</label>
               <input
                 type="number"
                 step="any"
@@ -245,7 +256,7 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
             <div>
               <span className="text-[#3A8067] font-semibold block text-[11px]">Total Batch Cost</span>
               <span className="text-base font-black text-[#025033]">
-                ৳{totalBatchCost.toLocaleString('en-US')}
+                {symbol.trim()}{totalBatchCost.toLocaleString('en-US')}
               </span>
             </div>
             <div className="text-right">
@@ -253,14 +264,14 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
                 {balanceRemaining > 0 ? 'Payable Balance' : 'Fully Paid'}
               </span>
               <span className={`text-base font-black ${balanceRemaining > 0 ? 'text-amber-800' : 'text-green-800'}`}>
-                ৳{balanceRemaining.toLocaleString('en-US')}
+                {symbol.trim()}{balanceRemaining.toLocaleString('en-US')}
               </span>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold text-[#025033] mb-1">Amount Paid (৳)</label>
+              <label className="block text-xs font-bold text-[#025033] mb-1">Amount Paid ({symbol.trim()})</label>
               <input
                 type="number"
                 step="any"
@@ -295,21 +306,27 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
               className="hidden"
             />
             {memoFileName ? (
-              <div className="flex items-center justify-between p-3 rounded-xl bg-white border border-[#CAE4D8]">
-                <div className="flex items-center gap-2 truncate">
-                  <span className="text-lg">📄</span>
-                  <span className="text-xs font-bold text-[#025033] truncate">{memoFileName}</span>
+              <div className="flex flex-col gap-2 p-3 rounded-xl bg-white border border-[#CAE4D8]">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 truncate">
+                    <FileTextIcon className="w-4 h-4 text-[#025033] shrink-0" />
+                    <span className="text-xs font-bold text-[#025033] truncate">{memoFileName}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMemoFileName(null);
+                      setMemoPreview(null);
+                    }}
+                    className="text-xs font-bold text-red-600 hover:underline shrink-0 ml-2"
+                  >
+                    Remove
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMemoFileName(null);
-                    setMemoPreview(null);
-                  }}
-                  className="text-xs font-bold text-red-600 hover:underline shrink-0 ml-2"
-                >
-                  Remove
-                </button>
+                {memoPreview && memoPreview.startsWith('data:image/') && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={memoPreview} alt="Memo preview" className="h-20 w-auto rounded-lg border border-[#E5EAE7] object-cover self-start" />
+                )}
               </div>
             ) : (
               <button
@@ -317,7 +334,8 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
                 onClick={() => fileInputRef.current?.click()}
                 className="w-full py-3 px-4 border border-dashed border-[#CAE4D8] rounded-xl bg-[#FAFCF9] hover:bg-[#E6F7EF] text-xs font-bold text-[#025033] flex items-center justify-center gap-2 transition"
               >
-                <span>📷 Upload Memo / Receipt Photo</span>
+                <CameraIcon className="w-4 h-4 shrink-0" />
+                <span>Upload Memo / Receipt Photo</span>
               </button>
             )}
           </div>
@@ -326,7 +344,7 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] font-bold text-xs py-3 rounded-xl transition shadow-xs flex items-center justify-center gap-1.5"
+              className="w-full bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] font-bold text-xs py-3 rounded-xl transition shadow-sm flex items-center justify-center gap-1.5"
             >
               <PlusIcon className="w-3.5 h-3.5" />
               <span>{loading ? 'Posting Purchase...' : 'Post Stock & Moving Cost'}</span>

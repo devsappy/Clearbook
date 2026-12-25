@@ -1,0 +1,488 @@
+@font-face {
+  font-family: UntitledSans;
+  src: url('https://assets.21st.dev/42nd/studio/d72fe3eae63f4707e727965e186201ab6f68412b0e15e80f6bd33306134ab36d/assets/53b3f18671e57845-s.p.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: UntitledSans;
+  src: url('https://assets.21st.dev/42nd/studio/d72fe3eae63f4707e727965e186201ab6f68412b0e15e80f6bd33306134ab36d/assets/83f63badea15e121-s.p.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: UntitledSerif;
+  src: url('https://assets.21st.dev/42nd/studio/d72fe3eae63f4707e727965e186201ab6f68412b0e15e80f6bd33306134ab36d/assets/ba1b003af64f15ce-s.p.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+.pricing-root {
+  isolation: isolate;
+}
+
+:where(.pricing-root) :where(ol, ul) {
+  list-style: revert;
+  margin: revert;
+  padding: revert;
+}
+
+:where(.pricing-root) img {
+  max-width: revert;
+}
+
+@scope (.pricing-root) {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  :scope {
+    margin: 0;
+    background: #fcf9f7;
+    color: #030302;
+    font-family: UntitledSans, Arial, sans-serif;
+    font-size: 16px;
+    line-height: 24px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .pricing-shell {
+    padding: 0 20px;
+  }
+
+  .pricing {
+    width: 100%;
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 60px 80px;
+    display: flex;
+    flex-direction: column;
+    gap: 60px;
+  }
+
+  .intro {
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    gap: 16px;
+    text-align: center;
+  }
+
+  .eyebrow {
+    text-transform: uppercase;
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: 0.16px;
+    line-height: 24px;
+    color: rgba(3, 3, 2, 0.65);
+  }
+
+  h2,
+  .amount {
+    font-family: UntitledSerif, Georgia, serif;
+    font-size: 54px;
+    line-height: 1.1;
+    font-weight: 400;
+    letter-spacing: -1.08px;
+  }
+
+  .subtitle {
+    max-width: 300px;
+    font-size: 18px;
+    line-height: 1.4;
+    letter-spacing: -0.36px;
+    color: rgba(3, 3, 2, 0.65);
+  }
+
+  .plans {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 40px;
+  }
+
+  .plan-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 16px;
+    border: 1px solid rgba(3, 3, 2, 0.09);
+    background: #fff;
+    color: #030302;
+    box-shadow:
+      0 50px 40px #00000003,
+      0 50px 40px #00000005,
+      0 20px 40px #0000000d,
+      0 3px 10px #00000014;
+  }
+
+  .plan-card.plus {
+    background: #030302;
+    color: white;
+  }
+
+  .paper {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: url('https://assets.21st.dev/42nd/studio/d72fe3eae63f4707e727965e186201ab6f68412b0e15e80f6bd33306134ab36d/assets/paper-texture.15e50a66.webp') repeat top left / 596px 421px;
+    opacity: 0.5;
+    mix-blend-mode: overlay;
+  }
+
+  .card-content {
+    position: relative;
+    z-index: 1;
+    height: 420px;
+    padding: 32px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .plan-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .plan-name {
+    font: 400 46px/1.22 UntitledSerif, Georgia, serif;
+    letter-spacing: -1.38px;
+  }
+
+  .description {
+    font: 400 30px/1 UntitledSerif, Georgia, serif;
+    letter-spacing: -0.9px;
+  }
+
+  .brand {
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: nowrap;
+  }
+
+  .nirvul-brand-lockup {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: #ffffff;
+  }
+
+  .nirvul-leaf-mark {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }
+
+  .nirvul-wordmark {
+    font-family: UntitledSerif, Georgia, serif;
+    font-size: 38px;
+    line-height: 1;
+    font-weight: 400;
+    letter-spacing: -1.4px;
+    color: #ffffff;
+  }
+
+  .badge {
+    height: 32px;
+    border-radius: 999px;
+    padding: 6px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-transform: uppercase;
+    background: white;
+    color: #030302;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 20px;
+  }
+
+  .plan-bottom {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .price-block {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .price {
+    font-size: 18px;
+    line-height: 25.2px;
+    letter-spacing: -0.36px;
+  }
+
+  .amount {
+    line-height: 59.4px;
+  }
+
+  .period {
+    font-size: 24px;
+    color: rgba(3, 3, 2, 0.5);
+  }
+
+  .period span {
+    font-family: UntitledSerif, Georgia, serif;
+  }
+
+  .plus .period {
+    color: white;
+  }
+
+  .old-price {
+    font-size: 18px;
+    line-height: 27px;
+    font-weight: 600;
+    text-decoration: line-through;
+    color: #fff9;
+  }
+
+  .plan-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    height: 48px;
+    width: fit-content;
+    padding: 16px 32px;
+    background: #030302;
+    color: white;
+    font-size: 16px;
+    font-weight: 500;
+    white-space: nowrap;
+    box-shadow:
+      0 1px 3px #0000001a,
+      0 1px 2px -1px #0000001a;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .plan-button:hover {
+    background: rgba(3, 3, 2, 0.75);
+  }
+
+  .plus .plan-button {
+    background: white;
+    color: #030302;
+    box-shadow: none;
+    width: 188px;
+  }
+
+  .plus .plan-button:hover {
+    background: #e5e7eb;
+  }
+
+  .group-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .group-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin: 0 auto;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 18px;
+    line-height: 25.2px;
+    letter-spacing: -0.36px;
+    color: rgba(3, 3, 2, 0.75);
+    transition: color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .group-link:hover {
+    color: rgba(3, 3, 2, 0.95);
+  }
+
+  .group-details {
+    max-width: 620px;
+    border-radius: 14px;
+    border: 1px solid rgba(3, 3, 2, 0.1);
+    background: #ffffff;
+    padding: 18px 22px;
+    text-align: center;
+    font-size: 15px;
+    line-height: 1.5;
+    color: rgba(3, 3, 2, 0.78);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .group-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    padding: 10px 22px;
+    background: #030302;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  a:focus-visible {
+    outline: 2px solid #858585;
+    outline-offset: 4px;
+  }
+
+  h2,
+  .amount {
+    line-height: 59.4px;
+  }
+
+  .subtitle {
+    line-height: 25.2px;
+  }
+
+  @media (max-width: 1279px) {
+    .pricing {
+      padding-left: 0;
+      padding-right: 0;
+    }
+
+    .description {
+      font-size: 28px;
+      letter-spacing: -0.84px;
+    }
+  }
+
+  @media (max-width: 1023px) {
+    .plans {
+      grid-template-columns: 1fr;
+    }
+
+    .card-content {
+      height: 340px;
+    }
+
+    .pricing {
+      padding-top: 48px;
+      padding-bottom: 48px;
+    }
+
+    h2,
+    .amount {
+      font-size: 46px;
+      letter-spacing: -0.92px;
+      line-height: 50.6px;
+    }
+
+    .plan-name {
+      font-size: 40px;
+      letter-spacing: -1.2px;
+    }
+
+    .description {
+      font-size: 26px;
+      letter-spacing: -0.78px;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .pricing-shell {
+      padding: 0 12px;
+    }
+
+    .pricing {
+      padding-top: 40px;
+      padding-bottom: 40px;
+      gap: 40px;
+    }
+
+    .card-content {
+      height: auto;
+      min-height: 280px;
+      padding: 24px;
+      gap: 28px;
+    }
+
+    .brand {
+      height: auto;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .nirvul-wordmark {
+      font-size: 30px;
+      letter-spacing: -1px;
+    }
+
+    .plan-button,
+    .plus .plan-button {
+      width: 100%;
+      max-width: 240px;
+      padding: 14px 24px;
+    }
+
+    .intro {
+      gap: 16px;
+    }
+
+    .eyebrow {
+      font-size: 14px;
+      line-height: 21px;
+      letter-spacing: 0.14px;
+    }
+
+    h2,
+    .amount {
+      font-size: 38px;
+      line-height: 37.62px;
+      letter-spacing: -0.76px;
+    }
+
+    .subtitle {
+      max-width: 100%;
+      font-size: 17px;
+      line-height: 23.8px;
+      letter-spacing: -0.34px;
+    }
+
+    .plan-name {
+      font-size: 36px;
+      letter-spacing: -0.72px;
+    }
+
+    .description {
+      font-size: 24px;
+      letter-spacing: -0.48px;
+    }
+
+    .price {
+      font-size: 17px;
+      line-height: 23.8px;
+      letter-spacing: -0.34px;
+    }
+
+    .group-link {
+      font-size: 17px;
+      line-height: 23.8px;
+      letter-spacing: -0.34px;
+    }
+  }
+}
