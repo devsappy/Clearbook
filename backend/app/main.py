@@ -2,6 +2,8 @@
 FastAPI Main Application entry point for nirvul360.
 """
 import os
+import re
+import sys
 import uuid
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -10,6 +12,11 @@ from fastapi import FastAPI, Depends, HTTPException, Request, Query
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
+
+# Ensure backend directory is always on sys.path (supports serverless entrypoints loading app.main directly)
+_backend_dir = str(Path(__file__).resolve().parent.parent)
+if _backend_dir not in sys.path:
+    sys.path.insert(0, _backend_dir)
 
 # Automatically load .env from project root if present
 root_dir = Path(__file__).resolve().parent.parent.parent
@@ -46,29 +53,47 @@ from app.api.assistant import router as assistant_router
 from app.api.auth import get_current_user
 from app.lib.scheduler import start_scheduler, stop_scheduler
 
+_db_ready: bool = False
+_db_boot_error: Optional[str] = None
+
+
+def _mask_dsn_secrets(msg: str) -> str:
+    return re.sub(r"://([^:@]+):([^@]+)@", r"://\1:***@", str(msg or ""))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global _db_ready, _db_boot_error
+    _db_ready = False
+    _db_boot_error = None
     # Determine DB path / connection (Direct Supabase PostgreSQL vs local SQLite)
     pg_url = os.getenv("DATABASE_URL") or os.getenv("SUPABASE_DB_URL") or os.getenv("SUPABASE_POSTGRES_URL")
-    if pg_url:
-        logger.info("Initializing connection to Supabase PostgreSQL...")
-        open_db(pg_url)
-        seed_reason_codes()
-    else:
-        if os.getenv("REQUIRE_SUPABASE", "false").lower() in ("true", "1", "yes"):
-            raise RuntimeError("CRITICAL: Only Supabase PostgreSQL is permitted. DATABASE_URL must be configured.")
-        db_file = os.getenv("DB_FILE")
-        if not db_file:
-            db_file = str(Path(__file__).resolve().parent.parent / "data" / "gross.db")
-        needs_seed = not os.path.exists(db_file)
-        open_db(db_file)
-        if needs_seed:
-            try:
-                from seed import seed
-                seed()
-            except Exception as e:
-                logger.warning("Auto-seed warning: %s", e)
-        seed_reason_codes()
+    try:
+        if pg_url:
+            logger.info("Initializing connection to Supabase PostgreSQL...")
+            open_db(pg_url)
+            seed_reason_codes()
+            _db_ready = True
+        else:
+            if os.getenv("REQUIRE_SUPABASE", "false").lower() in ("true", "1", "yes"):
+                raise RuntimeError("CRITICAL: Only Supabase PostgreSQL is permitted. DATABASE_URL must be configured.")
+            db_file = os.getenv("DB_FILE")
+            if not db_file:
+                db_file = "/tmp/gross.db" if os.getenv("VERCEL") else str(Path(__file__).resolve().parent.parent / "data" / "gross.db")
+            needs_seed = not os.path.exists(db_file)
+            open_db(db_file)
+            if needs_seed:
+                try:
+                    from seed import seed
+                    seed()
+                except Exception as e:
+                    logger.warning("Auto-seed warning: %s", e)
+            seed_reason_codes()
+            _db_ready = True
+    except Exception as exc:
+        _db_ready = False
+        _db_boot_error = f"{type(exc).__name__}: {_mask_dsn_secrets(str(exc))}"
+        logger.exception("Database startup warning (%s)", _db_boot_error)
 
     await start_scheduler()
     logger.info("Clearbook (FastAPI) active — Engine ready.")
@@ -142,6 +167,16 @@ async def value_error_exception_handler(request: Request, exc: ValueError):
     return JSONResponse(status_code=status_code, content={"detail": detail})
 
 
+@app.exception_handler(RuntimeError)
+async def runtime_error_exception_handler(request: Request, exc: RuntimeError):
+    msg = _mask_dsn_secrets(str(exc))
+    if "DATABASE_URL" in msg or "Supabase" in msg or "SQLite is strictly disabled" in msg or "PostgreSQL" in msg:
+        logger.error("Database unavailable on %s %s: %s", request.method, request.url.path, msg)
+        return JSONResponse(status_code=503, content={"detail": msg})
+    logger.exception("Unhandled RuntimeError on %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     logger.exception("Unhandled error on %s %s", request.method, request.url.path)
@@ -211,6 +246,15 @@ def dashboard_pnl(
     return res
 
 @app.get("/health")
+@app.get("/api/health")
 def health_check():
-    return {"status": "ok", "framework": "FastAPI", "engine": "Python 3.11"}
+    from app.db import session as _db_session
+    connected = bool(_db_ready or _db_session._pg_pool is not None or _db_session._db_conn is not None)
+    return {
+        "status": "ok" if (connected or _db_boot_error is None) else "degraded",
+        "db_connected": connected,
+        "db_error": None if connected else _db_boot_error,
+        "framework": "FastAPI",
+        "engine": "Python 3.11",
+    }
 

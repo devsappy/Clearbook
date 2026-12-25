@@ -163,7 +163,7 @@ def run_exception_scans_once() -> Dict[str, int]:
 
 
 def _scheduler_disabled() -> bool:
-    if os.getenv("PYTEST_CURRENT_TEST"):
+    if os.getenv("PYTEST_CURRENT_TEST") or os.getenv("VERCEL"):
         return True
     return os.getenv("DISABLE_SCHEDULER", "").lower() in ("1", "true", "yes")
 

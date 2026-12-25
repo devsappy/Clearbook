@@ -64,6 +64,32 @@ def _get_schema_sql(is_pg: bool) -> str:
             return f.read()
     return ""
 
+def _normalize_pg_dsn(conn_str: str) -> str:
+    if conn_str.startswith("postgres://"):
+        conn_str = "postgresql://" + conn_str[11:]
+    if "://" in conn_str:
+        scheme, rest = conn_str.split("://", 1)
+        if "/" in rest:
+            authority, path = rest.split("/", 1)
+            suffix = "/" + path
+        else:
+            authority, suffix = rest, ""
+        if authority.count("@") > 1:
+            userinfo, hostpart = authority.rsplit("@", 1)
+            if ":" in userinfo:
+                user, pwd = userinfo.split(":", 1)
+                authority = f"{user}:{pwd.replace('@', '%40')}@{hostpart}"
+            else:
+                authority = f"{userinfo.replace('@', '%40')}@{hostpart}"
+            return f"{scheme}://{authority}{suffix}"
+    return conn_str
+
+
+def _ensure_db() -> None:
+    if _pg_pool is None and _db_conn is None:
+        open_db()
+
+
 def open_db(target: Optional[str] = None):
     """
     Opens database connection.
@@ -83,9 +109,7 @@ def open_db(target: Optional[str] = None):
     )
 
     if conn_str.startswith("postgres://") or conn_str.startswith("postgresql://"):
-        # Fix legacy postgres:// URL scheme for psycopg2
-        if conn_str.startswith("postgres://"):
-            conn_str = "postgresql://" + conn_str[11:]
+        conn_str = _normalize_pg_dsn(conn_str)
 
         try:
             import psycopg2
@@ -99,9 +123,12 @@ def open_db(target: Optional[str] = None):
                     except Exception:
                         pass
                 _pg_dsn = conn_str
-                max_conns = max(4, int(os.getenv("DB_POOL_MAX", "12")))
-                _pg_pool = ThreadedConnectionPool(
-                    minconn=1,
+                is_vercel = bool(os.getenv("VERCEL"))
+                default_pool = "4" if is_vercel else "12"
+                min_conns = 1 if is_vercel else 1
+                max_conns = max(2 if is_vercel else 4, int(os.getenv("DB_POOL_MAX", default_pool)))
+                pool_kwargs = dict(
+                    minconn=min_conns,
                     maxconn=max_conns,
                     dsn=conn_str,
                     cursor_factory=RealDictCursor,
@@ -109,29 +136,46 @@ def open_db(target: Optional[str] = None):
                     keepalives_idle=20,
                     keepalives_interval=5,
                     keepalives_count=3,
-                    connect_timeout=10,
-                    options="-c statement_timeout=25000",
+                    connect_timeout=6 if is_vercel else 10,
                 )
+                try:
+                    _pg_pool = ThreadedConnectionPool(**pool_kwargs, options="-c statement_timeout=25000")
+                except Exception as opt_err:
+                    if "statement_timeout" in str(opt_err).lower() or "startup parameter" in str(opt_err).lower():
+                        _pg_pool = ThreadedConnectionPool(**pool_kwargs)
+                    else:
+                        raise
                 _is_postgres = True
                 _local.tx_depth = 0
                 _local.pg_tx_conn = None
 
             logger.info("Connected to Supabase PostgreSQL pool successfully (maxconn=%s).", max_conns)
 
-            # Check if schema exists in Supabase & apply additive DDL migrations
+            # Check if schema exists in Supabase & skip DDL migrations when already up to date
             boot_conn = _pg_pool.getconn()
             try:
                 boot_conn.autocommit = True
                 with boot_conn.cursor() as cur:
-                    cur.execute("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'merchants';")
-                    has_schema = cur.fetchone()
+                    cur.execute(
+                        """
+                        SELECT
+                          EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'merchants') AS has_merchants,
+                          EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'idempotency_keys') AS has_idem,
+                          EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'webhook_deliveries') AS has_wh,
+                          EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'sessions' AND column_name = 'last_active_at') AS has_sess_col,
+                          EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'image_url') AS has_prod_img
+                        """
+                    )
+                    flags = cur.fetchone() or {}
+                    has_schema = bool(flags.get("has_merchants"))
+                    already_migrated = all(bool(flags.get(k)) for k in ("has_merchants", "has_idem", "has_wh", "has_sess_col", "has_prod_img"))
                     if not has_schema:
                         logger.info("Initializing Supabase schema from supabase/schema.sql...")
                         schema_sql = _get_schema_sql(is_pg=True)
                         if schema_sql:
                             cur.execute(schema_sql)
                             logger.info("Supabase schema initialized cleanly.")
-                    else:
+                    elif not already_migrated:
                         for ddl in (
                             "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ;",
                             "ALTER TABLE users ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';",
@@ -199,7 +243,7 @@ def open_db(target: Optional[str] = None):
             logger.warning("Failed to connect to Supabase PostgreSQL (%s). Falling back to local SQLite.", e)
             _is_postgres = False
             _pg_pool = None
-            conn_str = os.getenv("DB_FILE") or str(_here.parent.parent / "data" / "gross.db")
+            conn_str = os.getenv("DB_FILE") or ("/tmp/gross.db" if os.getenv("VERCEL") else str(_here.parent.parent / "data" / "gross.db"))
 
     if target != ":memory:" and os.getenv("REQUIRE_SUPABASE", "false").lower() in ("true", "1", "yes"):
         raise RuntimeError("CRITICAL: Only Supabase PostgreSQL is permitted. DATABASE_URL must be configured.")
@@ -351,6 +395,7 @@ def _format_sql(sql: str) -> str:
 
 
 def one(sql: str, *params) -> Optional[Dict[str, Any]]:
+    _ensure_db()
     f_sql = _format_sql(sql)
     if _is_postgres:
         for attempt in range(2):
@@ -372,6 +417,7 @@ def one(sql: str, *params) -> Optional[Dict[str, Any]]:
 
 
 def all(sql: str, *params) -> List[Dict[str, Any]]:
+    _ensure_db()
     f_sql = _format_sql(sql)
     if _is_postgres:
         for attempt in range(2):
@@ -393,6 +439,7 @@ def all(sql: str, *params) -> List[Dict[str, Any]]:
 
 
 def run(sql: str, *params):
+    _ensure_db()
     f_sql = _format_sql(sql)
     if _is_postgres:
         with _borrow_pg_conn() as (conn, in_tx):
@@ -440,6 +487,7 @@ def _normalise(k: str, v: Any) -> Any:
 
 
 def insert(table: str, row: Dict[str, Any]) -> int:
+    _ensure_db()
     keys = [k for k, v in row.items() if v is not None]
     vals = [_normalise(k, row[k]) for k in keys]
 
@@ -479,6 +527,7 @@ def insert(table: str, row: Dict[str, Any]) -> int:
 
 
 def update(table: str, row_id: int, changes: Dict[str, Any]):
+    _ensure_db()
     keys = [k for k, v in changes.items() if v is not None]
     if not keys:
         return
@@ -505,6 +554,7 @@ def update(table: str, row_id: int, changes: Dict[str, Any]):
 
 @contextmanager
 def tx():
+    _ensure_db()
     if _is_postgres:
         global _pg_pool
         if _pg_pool is None:
