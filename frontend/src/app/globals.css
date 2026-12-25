@@ -156,17 +156,11 @@ body {
   background: var(--fy-soft);
 }
 .fy-hero {
+  position: relative;
+  overflow: hidden;
   color: #f1f8f3;
-  background: linear-gradient(135deg, var(--fy-800) 0%, var(--fy-950) 100%);
-  box-shadow: 0 14px 30px -16px color-mix(in srgb, var(--fy-950) 70%, transparent);
-}
-.fy-hero::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(90% 80% at 100% 100%, color-mix(in srgb, var(--fy-400) 28%, transparent), transparent 60%);
+  background: var(--fy-800);
+  box-shadow: var(--fy-shadow);
 }
 .fy-swirl {
   position: relative;
@@ -180,10 +174,7 @@ body {
   position: absolute;
   inset: -40%;
   z-index: -1;
-  background:
-    repeating-radial-gradient(circle at 78% 70%, transparent 0 14px, var(--fy-swirl) 15px 16px),
-    radial-gradient(70% 60% at 85% 85%, var(--fy-700), transparent 70%),
-    radial-gradient(60% 50% at 10% 0%, var(--fy-950), transparent 70%);
+  background: repeating-radial-gradient(circle at 78% 70%, transparent 0 14px, var(--fy-swirl) 15px 16px);
 }
 .fy-hatch {
   background: repeating-linear-gradient(-45deg, var(--fy-hatch) 0 2.4px, transparent 2.4px 8px);
