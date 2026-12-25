@@ -2,7 +2,7 @@
 
 import {useState,useRef,useEffect} from 'react';
 const groups=[
-  ['Product',['Overview','#top'],['Double-Entry Books','#capabilities'],['Courier Automation','#automation'],['Workflows','#workflows'],['Start Free','/signup'],['Sign In','/login'],['Live Dashboard','/dashboard']],
+  ['Product',['Overview','#top'],['Double-Entry Books','#capabilities'],['Courier Automation','#automation'],['Workflows','#workflows'],['Pricing','#pricing'],['Start Free','/signup'],['Sign In','/login'],['Live Dashboard','/dashboard']],
   ['Workspace',['Orders Kanban','/dashboard?tab=orders'],['POS Register','/dashboard?tab=pos'],['Courier Settlements','/dashboard?tab=settlements'],['Inventory & COGS','/dashboard?tab=products'],['Expenses','/dashboard?tab=expenses'],['Money & Cash','/dashboard?tab=money']],
   ['Intelligence',['AI Financial Assistant','/dashboard?tab=ai_assistant'],['WhatsApp Expense Bot','/dashboard?tab=whatsapp'],['Exceptions Guard','/dashboard?tab=attention'],['SKU Margin Reports','/dashboard?tab=reports'],['Multi-Currency FX','/dashboard?tab=settings'],['Store Calendar','/dashboard?tab=calendar']],
   ['Teams',['D2C Brands','/signup'],['Omnichannel Retail','/dashboard?tab=pos'],['Finance & Ops','/dashboard?tab=team'],['Platform Workspace','/dashboard']]

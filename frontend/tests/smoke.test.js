@@ -43,6 +43,8 @@ const requiredFiles = [
   'src/sections/customer-testimonials/style.css',
   'src/sections/adoption-statistics/App.jsx',
   'src/sections/adoption-statistics/style.css',
+  'src/sections/individual-subscription/App.jsx',
+  'src/sections/individual-subscription/style.css',
   'src/sections/get-started/App.jsx',
   'src/sections/get-started/style.css',
   'src/sections/footer/App.jsx',

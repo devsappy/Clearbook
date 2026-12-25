@@ -14,6 +14,8 @@ import CustomerTestimonials from '../sections/customer-testimonials/App.jsx';
 import '../sections/customer-testimonials/style.css';
 import AdoptionStatistics from '../sections/adoption-statistics/App.jsx';
 import '../sections/adoption-statistics/style.css';
+import IndividualSubscription from '../sections/individual-subscription/App.jsx';
+import '../sections/individual-subscription/style.css';
 import GetStarted from '../sections/get-started/App.jsx';
 import '../sections/get-started/style.css';
 import '../sections/footer/style.css';
@@ -51,6 +53,9 @@ export default function HomePage() {
         </div>
         <div className="adoption-statistics-root">
           <AdoptionStatistics />
+        </div>
+        <div className="individual-subscription-root">
+          <IndividualSubscription />
         </div>
         <div className="get-started-root">
           <GetStarted />
