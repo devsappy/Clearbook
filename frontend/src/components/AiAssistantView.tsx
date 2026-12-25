@@ -33,68 +33,6 @@ export interface AiAssistantViewProps {
   showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-/** Sculptural translucent frosted-teal glass orb matching the dark architectural hero. */
-function SculpturalTealOrb() {
-  return (
-    <svg
-      viewBox="0 0 420 260"
-      aria-hidden="true"
-      className="pointer-events-none select-none w-[240px] sm:w-[295px] h-auto"
-    >
-      <defs>
-        <radialGradient id="cb-orb-shell" cx="62%" cy="38%" r="65%">
-          <stop offset="0%" stopColor="#5eead4" stopOpacity="0.42" />
-          <stop offset="45%" stopColor="#14b8a6" stopOpacity="0.22" />
-          <stop offset="78%" stopColor="#0f3d3e" stopOpacity="0.45" />
-          <stop offset="100%" stopColor="#081415" stopOpacity="0.82" />
-        </radialGradient>
-        <linearGradient id="cb-orb-wave" x1="15%" y1="10%" x2="85%" y2="85%">
-          <stop offset="0%" stopColor="#99f6e4" stopOpacity="0.34" />
-          <stop offset="50%" stopColor="#0d9488" stopOpacity="0.16" />
-          <stop offset="100%" stopColor="#042f2e" stopOpacity="0.42" />
-        </linearGradient>
-        <linearGradient id="cb-orb-rim" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#a7f3d0" stopOpacity="0.38" />
-          <stop offset="55%" stopColor="#2dd4bf" stopOpacity="0.24" />
-          <stop offset="100%" stopColor="#0d3b3e" stopOpacity="0.1" />
-        </linearGradient>
-      </defs>
-
-      {/* Outer translucent organic dark-glass silhouette clipped cleanly at top edge */}
-      <path
-        d="M52 -16 C40 64, 54 148, 102 198 C144 242, 224 252, 286 226 C352 198, 386 120, 368 22 C364 4, 358 -8, 352 -16 Z"
-        fill="url(#cb-orb-shell)"
-        stroke="url(#cb-orb-rim)"
-        strokeWidth="1.25"
-      />
-
-      {/* Sculpted interior ribbon fold */}
-      <path
-        d="M92 -12 C110 74, 102 146, 152 190 C196 228, 256 218, 294 176 C332 134, 336 52, 312 -12 C282 14, 240 24, 196 18 C154 12, 120 2, 92 -12 Z"
-        fill="url(#cb-orb-wave)"
-      />
-
-      {/* Highlight arc inside right glass curve */}
-      <path
-        d="M276 -8 C312 46, 326 118, 298 168 C274 210, 226 224, 178 214"
-        fill="none"
-        stroke="url(#cb-orb-rim)"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        opacity="0.7"
-      />
-      <path
-        d="M158 -6 C132 54, 138 118, 176 154 C212 188, 260 172, 284 124"
-        fill="none"
-        stroke="#99f6e4"
-        strokeWidth="1.1"
-        strokeLinecap="round"
-        opacity="0.28"
-      />
-    </svg>
-  );
-}
-
 const DEFAULT_PROMPT_CARDS: PromptCardConfig[] = [
   {
     id: 'profit',
@@ -348,15 +286,6 @@ export function AiAssistantView({
             WebkitMaskImage: 'linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.4) 55%, transparent 100%)',
           }}
         />
-
-        {/* Sculptural translucent teal form centered at the top edge */}
-        <div
-          className={`absolute left-1/2 -translate-x-1/2 transition-opacity duration-500 ${
-            inConversation ? 'top-[-48px] opacity-25' : 'top-0 opacity-95'
-          }`}
-        >
-          <SculpturalTealOrb />
-        </div>
       </div>
 
       {/* Compact top control strip once a conversation starts */}
@@ -381,7 +310,7 @@ export function AiAssistantView({
       {/* Centered Single-Column Stage */}
       <div
         className={`relative z-10 mx-auto flex w-full max-w-[760px] flex-1 min-h-0 flex-col px-4 sm:px-6 ${
-          inConversation ? 'py-4 sm:py-5' : 'justify-center pt-32 sm:pt-40 pb-8 sm:pb-10'
+          inConversation ? 'py-4 sm:py-5' : 'justify-center py-8 sm:py-12'
         }`}
       >
         {!inConversation && (
