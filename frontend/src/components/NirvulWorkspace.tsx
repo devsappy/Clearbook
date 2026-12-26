@@ -453,7 +453,7 @@ export function NirvulWorkspace() {
           />
         )}
 
-        <main className="fy-scroll min-w-0 flex-1 rounded-[22px] sm:rounded-[26px] bg-muted border border-border/60 shadow-[var(--fy-shadow)] p-3.5 sm:p-6 pb-24 lg:pb-6 flex flex-col gap-5 sm:gap-6 overflow-x-hidden lg:min-h-0 lg:overflow-y-auto">
+        <main className="fy-scroll min-w-0 flex-1 rounded-[16px] bg-[#f8f9fa] dark:bg-[#121212] border border-border shadow-[var(--fy-shadow)] p-3.5 sm:p-6 pb-24 lg:pb-6 flex flex-col gap-5 sm:gap-6 overflow-x-hidden lg:min-h-0 lg:overflow-y-auto">
           {/* Mobile Header Bar exclusively for Super Admin views */}
           {user.role === 'super_admin' && currentTab.startsWith('admin_') && (
             <div className="no-print lg:hidden flex items-center justify-between pb-3 border-b border-border">
@@ -502,24 +502,24 @@ export function NirvulWorkspace() {
 
         {/* Developer Impersonation Oversight Banner */}
         {(user.role === 'admin' || user.role === 'super_admin') && currentTab === 'dashboard' && (
-          <div className="bg-[#00432C] text-white border border-[#05572F] rounded-2xl p-4 px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
+          <div className="bg-[#242424] text-white border border-[#2b2b2b] rounded-[16px] p-4 px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
             <div className="flex items-center gap-3 text-sm">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#CAE4D8] animate-pulse shrink-0" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[#6701e6] animate-pulse shrink-0" />
               <span>
                 <strong>Platform Oversight Active:</strong> Currently inspecting live books &amp; dashboard for{' '}
-                <strong className="underline text-[#FFFFFF] font-bold">{merchant?.name || 'Artisan Wear Bangladesh'}</strong>.
+                <strong className="underline text-white font-bold">{merchant?.name || 'Clearbook Workspace'}</strong>.
               </span>
             </div>
             <div className="flex items-center gap-2.5 shrink-0">
               <button
                 onClick={() => setTenantSwitcherOpen(true)}
-                className="px-3.5 py-2 rounded-xl bg-[#05572F] hover:bg-[#025033] text-[#CAE4D8] text-xs font-semibold border border-[#3A8067] transition"
+                className="px-3.5 py-2 rounded-[12px] bg-[#1a1a1a] hover:bg-[#2b2b2b] text-white text-xs font-semibold border border-[#3a3a3a] transition"
               >
                 Switch Tenant ▾
               </button>
               <button
                 onClick={() => setCurrentTab('admin_overview')}
-                className="px-3.5 py-2 rounded-xl bg-[#025033] hover:bg-[#05572F] text-white text-xs font-bold transition border border-[#CAE4D8]"
+                className="px-3.5 py-2 rounded-[12px] bg-white hover:bg-[#f4f4f4] text-[#242424] text-xs font-bold transition"
               >
                 Exit to Super Admin Console
               </button>
@@ -530,12 +530,12 @@ export function NirvulWorkspace() {
         {/* Real-time Toast Banner */}
         {toastState && (
           <div
-            className={`p-3.5 rounded-2xl flex items-center justify-between text-sm shadow-md border ${
+            className={`p-3.5 rounded-[16px] flex items-center justify-between text-sm shadow-md border ${
               toastState.type === 'error'
                 ? 'bg-rose-700 text-white border-rose-800'
                 : toastState.type === 'info'
-                ? 'bg-slate-800 text-white border-slate-700'
-                : 'bg-[#062E1F] text-white border-[#10533A]'
+                ? 'bg-[#242424] text-white border-[#2b2b2b]'
+                : 'bg-[#242424] text-white border-[#2b2b2b]'
             }`}
           >
             <div className="flex items-center gap-2.5">
@@ -545,7 +545,7 @@ export function NirvulWorkspace() {
                     ? 'bg-rose-200'
                     : toastState.type === 'info'
                     ? 'bg-sky-300'
-                    : 'bg-emerald-300'
+                    : 'bg-[#6701e6]'
                 }`}
               />
               <span>{toastState.msg}</span>
@@ -595,14 +595,14 @@ export function NirvulWorkspace() {
                 />
 
                 {/* Numbers You Can Trust Notice */}
-                <div className="bg-card border border-border/60 rounded-[20px] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 text-[12.5px] sm:text-[13px] text-muted-foreground shadow-[var(--fy-shadow)]">
+                <div className="bg-card border border-border rounded-[16px] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 text-[12.5px] sm:text-[13px] text-muted-foreground shadow-[var(--fy-shadow)]">
                   <div className="flex items-center gap-2.5">
-                    <InfoIcon className="w-4 h-4 text-[var(--fy-mark)] shrink-0" />
+                    <InfoIcon className="w-4 h-4 text-[#6701e6] shrink-0" />
                     <span>
                       <strong className="font-semibold text-foreground">Numbers you can trust:</strong> Profit only includes delivered orders. Product value is measured at versioned purchase cost.
                     </span>
                   </div>
-                  <span className="rounded-full bg-[var(--fy-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--fy-text)] uppercase tracking-[0.06em] shrink-0 self-start sm:self-auto">
+                  <span className="rounded-full bg-muted border border-border px-2.5 py-0.5 text-[11px] font-semibold text-foreground uppercase tracking-[0.06em] shrink-0 self-start sm:self-auto">
                     Double-Entry Guaranteed
                   </span>
                 </div>

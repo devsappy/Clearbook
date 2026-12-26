@@ -302,7 +302,7 @@ export function Sidebar({
 
       <aside
         aria-label="Primary navigation"
-        className={`no-print fixed lg:static top-2.5 bottom-2.5 left-2.5 lg:top-auto lg:bottom-auto lg:left-auto z-50 flex w-[264px] shrink-0 select-none flex-col rounded-[26px] bg-muted border border-border/60 shadow-[var(--fy-shadow)] transition-[transform,visibility,width] duration-300 ease-in-out lg:h-full ${
+        className={`no-print fixed lg:static top-2.5 bottom-2.5 left-2.5 lg:top-auto lg:bottom-auto lg:left-auto z-50 flex w-[264px] shrink-0 select-none flex-col rounded-[16px] bg-[#f8f9fa] dark:bg-[#1a1a1a] border border-border shadow-[var(--fy-shadow)] transition-[transform,visibility,width] duration-300 ease-in-out lg:h-full ${
           isCompact ? 'lg:w-[76px]' : 'lg:w-[264px]'
         } ${
           mobileOpen
@@ -566,7 +566,7 @@ export function Sidebar({
                 </span>
               </button>
             ) : (
-              <div className="fy-swirl rounded-[18px] p-4 hidden sm:block">
+              <div className="fy-swirl rounded-[16px] p-4 hidden sm:block">
                 <div className="flex items-center justify-between text-[10.5px] uppercase tracking-[0.09em] text-white/70 font-semibold">
                   <span>Fulfillment</span>
                   <span>{openOrdersCount} active</span>
@@ -576,14 +576,14 @@ export function Sidebar({
                 </p>
                 <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/20">
                   <span
-                    className="block h-full rounded-full bg-[#9be2bc] transition-all duration-700"
+                    className="block h-full rounded-full bg-[#6701e6] transition-all duration-700"
                     style={{ width: `${clampedDeliveryPct}%` }}
                   />
                 </div>
                 <button
                   type="button"
                   onClick={() => onTabChange('orders')}
-                  className="fy-focus fy-primary mt-3 w-full rounded-full py-2 text-[13px] font-semibold text-white inline-flex items-center justify-center gap-1.5 shadow-sm"
+                  className="fy-focus fy-on-dark-pill mt-3 w-full rounded-[12px] py-2 text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition"
                 >
                   <span>Open Orders Board</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
@@ -606,7 +606,7 @@ export function Sidebar({
               <button
                 type="button"
                 onClick={() => onTabChange(isAdminConsole ? 'dashboard' : 'admin_overview')}
-                className="fy-focus fy-ghost w-full rounded-full py-2 px-3.5 text-[12.5px] font-semibold flex items-center justify-between transition"
+                className="fy-focus fy-ghost w-full rounded-[12px] py-2 px-3.5 text-[12.5px] font-semibold flex items-center justify-between transition"
               >
                 <span>{isAdminConsole ? 'Store Dashboard' : 'Super Admin Console'}</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />

@@ -79,7 +79,7 @@ export function MiscExpenseCard({ entries = [], onRefresh, onSuccess }: MiscExpe
   return (
     <section
       aria-label="Record Miscellaneous Expense"
-      className="rounded-[20px] bg-card border border-border/60 p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col gap-4 sm:gap-5 h-full"
+      className="rounded-[16px] bg-card border border-border p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col gap-4 sm:gap-5 h-full"
     >
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/70 pb-3.5">
@@ -156,7 +156,7 @@ export function MiscExpenseCard({ entries = [], onRefresh, onSuccess }: MiscExpe
         <button
           type="submit"
           disabled={saving}
-          className="fy-focus fy-primary w-full h-11 rounded-full disabled:opacity-60 font-semibold text-[13.5px] transition-opacity flex items-center justify-center gap-2 mt-1"
+          className="fy-focus fy-primary w-full h-11 rounded-[12px] disabled:opacity-60 font-semibold text-[13.5px] transition-opacity flex items-center justify-center gap-2 mt-1"
         >
           <PlusIcon className="w-4 h-4" />
           <span>{saving ? 'Posting journal…' : 'Record Misc Expense'}</span>

@@ -544,7 +544,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
             <button
               onClick={handleSave}
               disabled={isSaving}
-              className="bg-[#062E1F] hover:bg-[#0B3B28] text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-sm transition disabled:opacity-50"
+              className="bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-xl text-xs font-semibold shadow-sm transition disabled:opacity-50"
             >
               {isSaving ? 'Saving...' : 'Save changes'}
             </button>
@@ -650,7 +650,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                     type="text"
                     value={businessName}
                     onChange={(e) => setBusinessName(e.target.value)}
-                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-ring"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -658,7 +658,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                   <select
                     value={storeCurrency}
                     onChange={(e) => setStoreCurrency(e.target.value)}
-                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-1 focus:ring-ring"
                   >
                     {SUPPORTED_CURRENCIES.map((c) => (
                       <option key={c.code} value={c.code}>
@@ -673,7 +673,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                     type="text"
                     value={legalEntity}
                     onChange={(e) => setLegalEntity(e.target.value)}
-                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-ring"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -682,7 +682,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                     type="text"
                     value={tradeLicense}
                     onChange={(e) => setTradeLicense(e.target.value)}
-                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-ring"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -691,7 +691,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                     type="text"
                     value={bin}
                     onChange={(e) => setBin(e.target.value)}
-                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-ring"
                   />
                 </div>
                 <div className="flex flex-col gap-1 md:col-span-2">
@@ -700,7 +700,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                     type="text"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-ring"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -709,7 +709,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                     type="text"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-ring"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -718,7 +718,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-ring"
                   />
                 </div>
               </div>
@@ -759,7 +759,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                   <button
                     type="submit"
                     disabled={changingPwd || !curPassword || nextPassword.length < 6}
-                    className="px-3.5 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold shadow-sm disabled:opacity-40"
+                    className="px-3.5 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs font-semibold shadow-sm disabled:opacity-40"
                   >
                     {changingPwd ? 'Updating...' : 'Update password'}
                   </button>
@@ -899,7 +899,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                     placeholder="Not in use yet"
                     value={vatNumber}
                     onChange={(e) => setVatNumber(e.target.value)}
-                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-ring"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -910,7 +910,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                     placeholder="0"
                     value={vatRate || ''}
                     onChange={(e) => setVatRate(parseFloat(e.target.value) || 0)}
-                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-ring"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -920,7 +920,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                     placeholder="Not in use yet"
                     value={commissionerate}
                     onChange={(e) => setCommissionerate(e.target.value)}
-                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+                    className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-ring"
                   />
                 </div>
               </div>
@@ -1015,7 +1015,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                     <button
                       type="button"
                       onClick={() => setCashModalOpen(true)}
-                      className="bg-[#062E1F] hover:bg-[#0B3B28] text-white px-3 py-1.5 rounded-xl text-xs font-semibold shadow-sm"
+                      className="bg-primary hover:bg-primary/90 text-primary-foreground px-3 py-1.5 rounded-xl text-xs font-semibold shadow-sm"
                     >
                       + Add account
                     </button>
@@ -1133,7 +1133,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                       </div>
                       <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
                         <div
-                          className="bg-[#062E1F] h-2 rounded-full transition-all"
+                          className="bg-primary h-2 rounded-full transition-all"
                           style={{
                             width: `${usagePercent}%`,
                           }}
@@ -1161,7 +1161,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                       setClearpaySession(null);
                       setUpgradeModalOpen(true);
                     }}
-                    className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition"
+                    className="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition"
                   >
                     <QrCode className="w-3.5 h-3.5" />
                     <span>Upgrade Plan</span>
@@ -1241,7 +1241,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                   </div>
                   <button
                     onClick={handleDownloadFullArchive}
-                    className="px-3 py-1.5 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-bold shadow-sm"
+                    className="px-3 py-1.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs font-bold shadow-sm"
                   >
                     Download JSON
                   </button>
@@ -1363,7 +1363,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                 <button
                   type="submit"
                   disabled={isAddingCash}
-                  className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold"
+                  className="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs font-semibold"
                 >
                   {isAddingCash ? 'Saving...' : 'Add Account'}
                 </button>
@@ -1679,7 +1679,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                         type="button"
                         disabled={creatingClearpay || !billingData}
                         onClick={handleStartClearpayCheckout}
-                        className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                        className="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-50"
                       >
                         <QrCode className="w-3.5 h-3.5" />
                         <span>{creatingClearpay ? 'Creating Checkout…' : 'Continue with Clearbook Pay'}</span>
@@ -1689,7 +1689,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                         type="button"
                         disabled={payingRazorpay || !billingData}
                         onClick={handlePayWithRazorpay}
-                        className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                        className="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-50"
                       >
                         <CreditCard className="w-3.5 h-3.5" />
                         <span>{payingRazorpay ? 'Opening Razorpay…' : 'Pay with Razorpay'}</span>

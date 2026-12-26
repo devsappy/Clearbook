@@ -1,132 +1,161 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Cal+Sans&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* Cal.com Design System Tokens (Clearbook Dashboard Theme) */
 :root {
-  --fy-a: #1d7347;
-  --fy-950: color-mix(in srgb, var(--fy-a) 46%, #000);
-  --fy-800: color-mix(in srgb, var(--fy-a) 76%, #000);
-  --fy-700: var(--fy-a);
-  --fy-600: color-mix(in oklab, var(--fy-a) 86%, #fff);
-  --fy-400: color-mix(in oklab, var(--fy-a) 60%, #fff);
-  --fy-100: color-mix(in oklab, var(--fy-a) 13%, #fff);
+  --fy-a: #242424;
+  --fy-950: #111111;
+  --fy-800: #242424;
+  --fy-700: #292929;
+  --fy-600: #6701e6;
+  --fy-400: #878787;
+  --fy-100: #f4f4f4;
 
-  --background: 120 5% 92%;
-  --foreground: 137 16% 9%;
-  --card: 60 33% 99%;
-  --card-foreground: 137 16% 9%;
-  --popover: 60 33% 99%;
-  --popover-foreground: 137 16% 9%;
-  --primary: 149 60% 28%;
-  --primary-foreground: 144 33% 97%;
-  --secondary: 120 5% 96%;
-  --secondary-foreground: 137 16% 9%;
-  --muted: 120 5% 96%;
-  --muted-foreground: 140 4% 41%;
-  --accent: 142 30% 94%;
-  --accent-foreground: 137 16% 9%;
-  --destructive: 0 60% 49%;
+  --cal-canvas: #ffffff;
+  --cal-ink: #242424;
+  --cal-ink-muted: #898989;
+  --cal-surface-1: #e0e0e0;
+  --cal-surface-nav: #f4f4f4b8;
+  --cal-surface-subtle: #f8f9fa;
+  --cal-hairline: #e1e2e3;
+  --cal-accent: #6701e6;
+  --radius: 16px;
+
+  --background: 0 0% 100%;
+  --foreground: 0 0% 14.1%;
+  --card: 0 0% 100%;
+  --card-foreground: 0 0% 14.1%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 0 0% 14.1%;
+  --primary: 0 0% 14.1%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 0 0% 87.8%;
+  --secondary-foreground: 0 0% 14.1%;
+  --muted: 210 17% 97.6%;
+  --muted-foreground: 0 0% 42%;
+  --accent: 0 0% 95.7%;
+  --accent-foreground: 0 0% 14.1%;
+  --destructive: 0 72.2% 50.6%;
   --destructive-foreground: 0 0% 100%;
-  --border: 135 9% 90%;
-  --input: 135 9% 86%;
-  --ring: 149 52% 40%;
-  --chart-1: 149 60% 32%;
-  --chart-2: 226 68% 54%;
-  --chart-3: 38 85% 42%;
-  --chart-4: 263 54% 55%;
-  --chart-5: 173 76% 32%;
+  --border: 210 4% 89%;
+  --input: 210 4% 89%;
+  --ring: 0 0% 14.1%;
+  --chart-1: 0 0% 14.1%;
+  --chart-2: 267 99% 45.3%;
+  --chart-3: 0 0% 35.7%;
+  --chart-4: 0 0% 52.9%;
+  --chart-5: 0 0% 65.5%;
 
-  --fy-faint: #6c756f;
-  --fy-hatch: #8d9a92;
-  --fy-text: var(--fy-800);
-  --fy-mark: var(--fy-700);
-  --fy-strong: var(--fy-950);
-  --fy-line: var(--fy-950);
-  --fy-soft: var(--fy-100);
-  --fy-mark-bg: #cdeedb;
-  --fy-amber: #b06d0a;
-  --fy-amber-bg: #fdf3e2;
-  --fy-rose: #c23b3b;
-  --fy-rose-bg: #fdeceb;
-  --fy-shadow: 0 1px 2px rgb(19 26 21 / 0.04), 0 8px 24px -12px rgb(19 26 21 / 0.1);
-  --fy-pop: 0 0 0 1px hsl(var(--border)), 0 24px 60px -20px rgb(19 26 21 / 0.35);
-  --fy-deep: color-mix(in srgb, var(--fy-950) 55%, #000);
-  --fy-swirl: color-mix(in srgb, var(--fy-400) 22%, transparent);
+  --fy-faint: #737373;
+  --fy-hatch: #a7a7a7;
+  --fy-text: #242424;
+  --fy-mark: var(--fy-a);
+  --fy-strong: #111111;
+  --fy-line: #e1e2e3;
+  --fy-soft: #f4f4f4;
+  --fy-mark-bg: #f4f4f4;
+  --fy-amber: #b45309;
+  --fy-amber-bg: #fef3c7;
+  --fy-rose: #dc2626;
+  --fy-rose-bg: #fee2e2;
+  --fy-shadow: 0 1px 5px -4px #131316b3, 0 0 0 1px #222a3514, 0 4px 8px #222a350d;
+  --fy-pop: 0 0 0 1px #e1e2e3, 0 20px 44px -16px rgb(19 19 22 / 0.18);
+  --fy-deep: #242424;
+  --fy-swirl: rgb(103 1 230 / 0.14);
 }
 
 .dark,
 .fy-dark {
-  --background: 135 17% 5%;
-  --foreground: 137 22% 92%;
-  --card: 133 16% 11%;
-  --card-foreground: 137 22% 92%;
-  --popover: 133 16% 11%;
-  --popover-foreground: 137 22% 92%;
-  --primary: 149 50% 46%;
-  --primary-foreground: 135 17% 5%;
-  --secondary: 130 15% 12%;
-  --secondary-foreground: 137 22% 92%;
-  --muted: 130 15% 8%;
-  --muted-foreground: 142 6% 63%;
-  --accent: 145 18% 15%;
-  --accent-foreground: 137 22% 92%;
-  --destructive: 0 72% 58%;
-  --destructive-foreground: 137 22% 92%;
-  --border: 145 14% 16%;
-  --input: 145 14% 20%;
-  --ring: 149 50% 46%;
-  --chart-1: 149 52% 48%;
-  --chart-2: 226 78% 66%;
-  --chart-3: 38 88% 58%;
-  --chart-4: 263 72% 72%;
-  --chart-5: 173 66% 48%;
+  --fy-a: #ffffff;
+  --fy-950: #ffffff;
+  --fy-800: #e5e5e5;
+  --fy-700: #d4d4d4;
+  --fy-600: #8f4aff;
+  --fy-400: #a7a7a7;
+  --fy-100: #1a1a1a;
 
-  --fy-faint: #8d9891;
-  --fy-hatch: #5f6d65;
-  --fy-text: var(--fy-400);
-  --fy-mark: var(--fy-400);
-  --fy-strong: color-mix(in oklab, var(--fy-400) 38%, #eef4f0);
-  --fy-line: color-mix(in oklab, var(--fy-400) 60%, transparent);
-  --fy-soft: color-mix(in oklab, var(--fy-a) 24%, #172019);
-  --fy-mark-bg: color-mix(in oklab, var(--fy-a) 45%, transparent);
-  --fy-amber: #f0b45a;
-  --fy-amber-bg: rgb(240 180 90 / 0.12);
-  --fy-rose: #f39191;
-  --fy-rose-bg: rgb(243 145 145 / 0.12);
-  --fy-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 30px -16px rgb(0 0 0 / 0.7);
-  --fy-pop: 0 0 0 1px hsl(var(--border)), 0 24px 60px -20px rgb(0 0 0 / 0.8);
+  --cal-canvas: #0e0e0e;
+  --cal-ink: #ffffff;
+  --cal-ink-muted: #bcbcbc;
+  --cal-surface-1: #1a1a1a;
+  --cal-surface-nav: rgba(26, 26, 26, 0.85);
+  --cal-surface-subtle: #141414;
+  --cal-hairline: #2b2b2b;
+
+  --background: 0 0% 5.5%;
+  --foreground: 0 0% 100%;
+  --card: 0 0% 5.5%;
+  --card-foreground: 0 0% 100%;
+  --popover: 0 0% 8%;
+  --popover-foreground: 0 0% 100%;
+  --primary: 0 0% 100%;
+  --primary-foreground: 0 0% 0%;
+  --secondary: 0 0% 10.2%;
+  --secondary-foreground: 0 0% 100%;
+  --muted: 0 0% 10.2%;
+  --muted-foreground: 0 0% 73.7%;
+  --accent: 0 0% 10.2%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 72.2% 50.6%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 0 0% 16.9%;
+  --input: 0 0% 16.9%;
+  --ring: 0 0% 100%;
+  --chart-1: 0 0% 100%;
+  --chart-2: 267 99% 45.3%;
+  --chart-3: 0 0% 35.7%;
+  --chart-4: 0 0% 52.9%;
+  --chart-5: 0 0% 65.5%;
+
+  --fy-faint: #bcbcbc;
+  --fy-hatch: #5b5b5b;
+  --fy-text: #ffffff;
+  --fy-mark: #ffffff;
+  --fy-strong: #ffffff;
+  --fy-line: #2b2b2b;
+  --fy-soft: #1a1a1a;
+  --fy-mark-bg: #2b2b2b;
+  --fy-amber: #fbbf24;
+  --fy-amber-bg: rgb(251 191 36 / 0.14);
+  --fy-rose: #f87171;
+  --fy-rose-bg: rgb(248 113 113 / 0.14);
+  --fy-shadow: 0 1px 5px -4px rgb(0 0 0 / 0.7), 0 0 0 1px #2b2b2b, 0 8px 20px -12px rgb(0 0 0 / 0.6);
+  --fy-pop: 0 0 0 1px #2b2b2b, 0 24px 60px -20px rgb(0 0 0 / 0.85);
+  --fy-deep: #141414;
+  --fy-swirl: rgb(103 1 230 / 0.18);
   color-scheme: dark;
 }
 
 html,
 body,
 .font-sans {
-  font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: 'Cal Sans', 'calSans', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 body {
   color: hsl(var(--foreground));
   background-color: hsl(var(--background));
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Fernly Design System Primitives */
+/* Cal.com Surface & Action Primitives */
 .fy-focus:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px hsl(var(--card)), 0 0 0 5px var(--fy-600);
+  box-shadow: 0 0 0 2px hsl(var(--card)), 0 0 0 4px hsl(var(--ring));
 }
 .fy-focus-in:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 2px var(--fy-600);
+  box-shadow: inset 0 0 0 1.5px hsl(var(--ring));
 }
 .fy-scroll {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--fy-hatch) 55%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--fy-hatch) 45%, transparent) transparent;
 }
 .fy-noscroll {
   scrollbar-width: none;
@@ -135,46 +164,63 @@ body {
   display: none;
 }
 .fy-primary {
-  color: #f2f8f4;
-  background: linear-gradient(180deg, var(--fy-700), var(--fy-950));
+  color: hsl(var(--primary-foreground));
+  background: hsl(var(--primary));
+  border: 1px solid hsl(var(--primary));
+  box-shadow: 0 1px 2px 0 #0000000d;
 }
 .fy-primary:hover {
-  background: linear-gradient(180deg, var(--fy-600), var(--fy-800));
+  background: color-mix(in srgb, hsl(var(--primary)) 90%, transparent);
 }
 .fy-ghost {
   color: hsl(var(--foreground));
   background: hsl(var(--card));
-  box-shadow: inset 0 0 0 1.5px var(--fy-line);
+  border: 1px solid hsl(var(--border));
+  box-shadow: 0 1px 2px 0 #0000000d;
 }
 .fy-ghost:hover {
-  background: var(--fy-soft);
+  background: hsl(var(--accent));
 }
 .fy-chip {
-  box-shadow: inset 0 0 0 1.5px var(--fy-line);
+  color: hsl(var(--foreground));
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  box-shadow: 0 1px 2px 0 #0000000d;
 }
 .fy-chip:hover {
-  background: var(--fy-soft);
+  background: hsl(var(--accent));
 }
 .fy-hero {
   position: relative;
   overflow: hidden;
-  color: #f1f8f3;
-  background: var(--fy-800);
+  color: #ffffff;
+  background: linear-gradient(180deg, #292929, #242424);
+  border: 1px solid #242424;
   box-shadow: var(--fy-shadow);
+}
+.fy-dark .fy-hero {
+  background: #1a1a1a;
+  border: 1px solid #2b2b2b;
 }
 .fy-swirl {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  color: #eef6f1;
-  background: var(--fy-deep);
+  color: #ffffff;
+  background: linear-gradient(180deg, #292929, #242424);
+  border: 1px solid #242424;
+  box-shadow: var(--fy-shadow);
+}
+.fy-dark .fy-swirl {
+  background: #1a1a1a;
+  border: 1px solid #2b2b2b;
 }
 .fy-swirl::before {
   content: '';
   position: absolute;
   inset: -40%;
   z-index: -1;
-  background: repeating-radial-gradient(circle at 78% 70%, transparent 0 14px, var(--fy-swirl) 15px 16px);
+  background: repeating-radial-gradient(circle at 80% 72%, transparent 0 14px, var(--fy-swirl) 15px 16px);
 }
 .fy-hatch {
   background: repeating-linear-gradient(-45deg, var(--fy-hatch) 0 2.4px, transparent 2.4px 8px);

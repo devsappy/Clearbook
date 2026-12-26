@@ -23,12 +23,12 @@ const SECTION_META: Array<{
   isExpense: boolean;
   dotColor: string;
 }> = [
-  { key: 'gross_sales', isExpense: false, dotColor: 'var(--fy-600)' },
-  { key: 'cogs', isExpense: true, dotColor: '#3b5bdb' },
-  { key: 'courier', isExpense: true, dotColor: '#e8a317' },
-  { key: 'ads', isExpense: true, dotColor: '#7a4bc9' },
-  { key: 'fixed', isExpense: true, dotColor: '#b06d0a' },
-  { key: 'packaging', isExpense: true, dotColor: '#0f766e' },
+  { key: 'gross_sales', isExpense: false, dotColor: 'hsl(var(--chart-1))' },
+  { key: 'cogs', isExpense: true, dotColor: 'hsl(var(--chart-2))' },
+  { key: 'courier', isExpense: true, dotColor: 'hsl(var(--chart-3))' },
+  { key: 'ads', isExpense: true, dotColor: '#6701e6' },
+  { key: 'fixed', isExpense: true, dotColor: 'hsl(var(--chart-4))' },
+  { key: 'packaging', isExpense: true, dotColor: 'hsl(var(--chart-5))' },
   { key: 'other', isExpense: true, dotColor: 'var(--fy-rose)' },
 ];
 
@@ -109,10 +109,10 @@ export function PnLTable({ pnl }: PnLTableProps) {
       : '0.0';
 
   const waterfallRows = [
-    { label: 'Gross Sales (Delivered)', amount: grossSales, color: 'var(--fy-600)', isExpense: false },
-    { label: 'Cost of Goods Sold', amount: cogs, color: '#3b5bdb', isExpense: true },
-    { label: 'Courier & Fulfillment', amount: courierAmt + packagingAmt, color: '#e8a317', isExpense: true },
-    { label: 'Marketing & Ad Spend', amount: adsAmt, color: '#7a4bc9', isExpense: true },
+    { label: 'Gross Sales (Delivered)', amount: grossSales, color: 'hsl(var(--chart-1))', isExpense: false },
+    { label: 'Cost of Goods Sold', amount: cogs, color: 'hsl(var(--chart-2))', isExpense: true },
+    { label: 'Courier & Fulfillment', amount: courierAmt + packagingAmt, color: 'hsl(var(--chart-3))', isExpense: true },
+    { label: 'Marketing & Ad Spend', amount: adsAmt, color: '#6701e6', isExpense: true },
     { label: 'Operating & Fixed Costs', amount: fixedAmt + otherAmt, color: 'var(--fy-rose)', isExpense: true },
   ];
 
@@ -208,7 +208,7 @@ export function PnLTable({ pnl }: PnLTableProps) {
   return (
     <section
       aria-label="Profit and Loss Statement"
-      className="rounded-[20px] bg-card border border-border/60 p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col gap-5"
+      className="rounded-[16px] bg-card border border-border p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col gap-5"
     >
       {/* Top Header & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-border/70">
@@ -230,7 +230,7 @@ export function PnLTable({ pnl }: PnLTableProps) {
           <button
             type="button"
             onClick={() => setHideZeroLines((v) => !v)}
-            className={`fy-focus inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold border transition ${
+            className={`fy-focus inline-flex items-center gap-1.5 rounded-[12px] px-3.5 py-1.5 text-[12px] font-semibold border transition ${
               hideZeroLines
                 ? 'bg-[var(--fy-soft)] border-[var(--fy-600)] text-[var(--fy-strong)]'
                 : 'bg-muted/70 border-border text-muted-foreground hover:text-foreground'
@@ -243,7 +243,7 @@ export function PnLTable({ pnl }: PnLTableProps) {
           <button
             type="button"
             onClick={toggleAllSections}
-            className="fy-focus fy-ghost inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold"
+            className="fy-focus fy-ghost inline-flex items-center gap-1.5 rounded-[12px] px-3.5 py-1.5 text-[12px] font-semibold"
           >
             {allExpanded ? (
               <>

@@ -120,13 +120,13 @@ export function Header({
   const hasUnread = !dismissedTray && exceptionsCount > 0;
 
   return (
-    <header className="no-print relative z-30 flex flex-wrap items-center gap-2 sm:gap-3 rounded-[22px] sm:rounded-[26px] bg-muted px-3 py-2.5 sm:px-4 sm:py-3 border border-border/60 shadow-[var(--fy-shadow)]">
+    <header className="no-print relative z-30 flex flex-wrap items-center gap-2 sm:gap-2.5 rounded-[16px] bg-[#f4f4f4b8] dark:bg-[#1a1a1a]/90 backdrop-blur-md px-3 py-2.5 sm:px-4 sm:min-h-[57px] border border-border shadow-[var(--fy-shadow)]">
       {/* Mobile Menu Trigger */}
       {onOpenMobileMenu && (
         <button
           type="button"
           onClick={onOpenMobileMenu}
-          className="fy-focus lg:hidden grid h-10 w-10 flex-none place-items-center rounded-full bg-card border border-border text-foreground"
+          className="fy-focus lg:hidden grid h-10 w-10 flex-none place-items-center rounded-[12px] bg-card border border-border text-foreground"
           title="Open Navigation Menu"
           aria-label="Open Navigation Menu"
         >
@@ -160,12 +160,12 @@ export function Header({
             if (e.key === 'Escape') setSearchValue('');
           }}
           placeholder="Search orders, parcels, SKU…"
-          className="h-10 w-full rounded-full border border-border/70 bg-card pl-10 pr-4 text-[13.5px] text-foreground outline-none placeholder:text-[var(--fy-faint)] focus-visible:shadow-[0_0_0_3px_hsl(var(--muted)),0_0_0_5px_var(--fy-600)] [&::-webkit-search-cancel-button]:hidden"
+          className="h-10 w-full rounded-[12px] border border-border bg-card pl-10 pr-4 text-[13.5px] text-foreground outline-none placeholder:text-[var(--fy-faint)] focus-visible:shadow-[0_0_0_2px_hsl(var(--card)),0_0_0_4px_hsl(var(--ring))] [&::-webkit-search-cancel-button]:hidden"
         />
       </form>
 
       {/* Date Range Segmented Pill */}
-      <div className="relative order-3 w-full md:order-none md:w-auto flex h-auto md:h-10 flex-wrap md:flex-nowrap items-center justify-between sm:justify-start gap-1 rounded-[20px] md:rounded-full bg-card p-1 border border-border/70">
+      <div className="relative order-3 w-full md:order-none md:w-auto flex h-auto md:h-10 flex-wrap md:flex-nowrap items-center justify-between sm:justify-start gap-1 rounded-[12px] bg-card p-1 border border-border">
         {([
           { id: 'month' as const, label: 'This Month' },
           { id: 'last30' as const, label: '30D' },
@@ -178,7 +178,7 @@ export function Header({
               setShowCustomPicker(false);
               onTimeRangeChange(opt.id);
             }}
-            className={`fy-focus h-8 px-3 rounded-full text-[12.5px] font-semibold whitespace-nowrap transition-colors ${
+            className={`fy-focus h-8 px-3 rounded-[9px] text-[12.5px] font-semibold whitespace-nowrap transition-colors ${
               timeRange === opt.id
                 ? 'fy-primary shadow-sm'
                 : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
@@ -191,7 +191,7 @@ export function Header({
         <button
           type="button"
           onClick={() => setShowCustomPicker((v) => !v)}
-          className={`fy-focus h-8 px-3 rounded-full text-[12.5px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1 ${
+          className={`fy-focus h-8 px-3 rounded-[9px] text-[12.5px] font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1 ${
             timeRange === 'custom'
               ? 'fy-primary shadow-sm'
               : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
@@ -256,7 +256,7 @@ export function Header({
       <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
         {/* Universal Currency Pill */}
         {canSwitchCurrency ? (
-          <label className="fy-focus-in inline-flex items-center gap-1 rounded-full border border-border/70 bg-card px-3 h-10 text-xs font-semibold text-foreground shadow-sm">
+          <label className="fy-focus-in inline-flex items-center gap-1 rounded-[12px] border border-border bg-card px-3 h-10 text-xs font-semibold text-foreground shadow-sm">
             <span className="text-muted-foreground">{symbol.trim()}</span>
             <select
               aria-label="Store currency"
@@ -294,13 +294,13 @@ export function Header({
           onClick={() => onOpenTab?.('ai_assistant')}
           title="Open AI Assistant"
           aria-label="Open AI Assistant"
-          className={`fy-focus inline-flex items-center gap-1.5 rounded-full px-3 sm:px-3.5 h-10 text-[12.5px] font-semibold transition-colors ${
+          className={`fy-focus inline-flex items-center gap-1.5 rounded-[12px] px-3 sm:px-3.5 h-10 text-[12.5px] font-semibold transition-colors ${
             currentTab === 'ai_assistant'
               ? 'fy-primary shadow-sm'
-              : 'bg-card border border-border/70 hover:bg-[var(--fy-soft)] text-foreground'
+              : 'bg-card border border-border hover:bg-accent text-foreground'
           }`}
         >
-          <BotMessageSquare className={`w-3.5 h-3.5 ${currentTab === 'ai_assistant' ? 'text-white' : 'text-[var(--fy-mark)]'}`} aria-hidden="true" />
+          <BotMessageSquare className={`w-3.5 h-3.5 ${currentTab === 'ai_assistant' ? '' : 'text-[#6701e6]'}`} aria-hidden="true" />
           <span className="hidden sm:inline">AI Assistant</span>
         </button>
 
@@ -308,18 +308,18 @@ export function Header({
         <button
           type="button"
           onClick={onOpenExpenseModal}
-          className="fy-focus hidden 2xl:inline-flex items-center gap-1.5 rounded-full bg-card border border-border/70 hover:bg-[var(--fy-soft)] px-3.5 h-10 text-[12.5px] font-semibold text-foreground transition-colors"
+          className="fy-focus hidden 2xl:inline-flex items-center gap-1.5 rounded-[12px] bg-card border border-border hover:bg-accent px-3.5 h-10 text-[12.5px] font-semibold text-foreground transition-colors"
         >
-          <Plus className="w-3.5 h-3.5 text-[var(--fy-mark)]" aria-hidden="true" />
+          <Plus className="w-3.5 h-3.5 text-foreground" aria-hidden="true" />
           <span>Expense</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenPurchaseModal}
-          className="fy-focus hidden 2xl:inline-flex items-center gap-1.5 rounded-full bg-card border border-border/70 hover:bg-[var(--fy-soft)] px-3.5 h-10 text-[12.5px] font-semibold text-foreground transition-colors"
+          className="fy-focus hidden 2xl:inline-flex items-center gap-1.5 rounded-[12px] bg-card border border-border hover:bg-accent px-3.5 h-10 text-[12.5px] font-semibold text-foreground transition-colors"
         >
-          <Plus className="w-3.5 h-3.5 text-[var(--fy-mark)]" aria-hidden="true" />
+          <Plus className="w-3.5 h-3.5 text-foreground" aria-hidden="true" />
           <span>Purchase</span>
         </button>
 
@@ -343,7 +343,7 @@ export function Header({
           onClick={onRefresh}
           title="Refresh Ledger"
           aria-label="Refresh Ledger"
-          className="fy-focus grid h-10 w-10 place-items-center rounded-full bg-card border border-border/70 text-foreground hover:bg-[var(--fy-soft)] transition-colors"
+          className="fy-focus grid h-10 w-10 place-items-center rounded-[12px] bg-card border border-border text-foreground hover:bg-accent transition-colors"
         >
           <RotateCw className="w-4 h-4" aria-hidden="true" />
         </button>
@@ -354,7 +354,7 @@ export function Header({
           onClick={toggleTheme}
           aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
           title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
-          className="fy-focus grid h-10 w-10 place-items-center rounded-full bg-card border border-border/70 text-foreground hover:bg-[var(--fy-soft)] transition-colors"
+          className="fy-focus grid h-10 w-10 place-items-center rounded-[12px] bg-card border border-border text-foreground hover:bg-accent transition-colors"
         >
           {theme === 'dark' ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />}
         </button>
@@ -366,7 +366,7 @@ export function Header({
             onClick={() => setTrayOpen((o) => !o)}
             aria-expanded={trayOpen}
             aria-label={exceptionsCount > 0 ? `Notifications, ${exceptionsCount} open alerts` : 'Notifications'}
-            className="fy-focus relative grid h-10 w-10 place-items-center rounded-full bg-card border border-border/70 text-foreground hover:bg-[var(--fy-soft)] transition-colors"
+            className="fy-focus relative grid h-10 w-10 place-items-center rounded-[12px] bg-card border border-border text-foreground hover:bg-accent transition-colors"
           >
             <Bell className="w-4 h-4" aria-hidden="true" />
             {hasUnread && (

@@ -5,10 +5,10 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 export type AppTheme = 'light' | 'dark';
 
 export const FERNLY_ACCENTS = [
+  { id: '#242424', label: 'Obsidian', hex: '#242424' },
+  { id: '#6701e6', label: 'Violet', hex: '#6701e6' },
+  { id: '#52525b', label: 'Graphite', hex: '#52525b' },
   { id: '#1d7347', label: 'Forest', hex: '#1d7347' },
-  { id: '#1f4fa8', label: 'Ocean', hex: '#1f4fa8' },
-  { id: '#0f766e', label: 'Teal', hex: '#0f766e' },
-  { id: '#b1491d', label: 'Ember', hex: '#b1491d' },
 ] as const;
 
 interface ThemeContextValue {
@@ -25,19 +25,19 @@ const ThemeContext = createContext<ThemeContextValue>({
   theme: 'light',
   setTheme: () => {},
   toggleTheme: () => {},
-  accent: '#1d7347',
+  accent: '#242424',
   setAccent: () => {},
   weekStart: 1,
   setWeekStart: () => {},
 });
 
 const STORAGE_THEME_KEY = 'nirvul_theme';
-const STORAGE_ACCENT_KEY = 'nirvul_accent';
+const STORAGE_ACCENT_KEY = 'clearbook_cal_accent';
 const STORAGE_WEEK_KEY = 'nirvul_week_start';
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<AppTheme>('light');
-  const [accent, setAccentState] = useState<string>('#1d7347');
+  const [accent, setAccentState] = useState<string>('#242424');
   const [weekStart, setWeekStartState] = useState<0 | 1>(1);
 
   useEffect(() => {
@@ -61,7 +61,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const html = document.documentElement;
     html.classList.toggle('dark', theme === 'dark');
     html.classList.toggle('fy-dark', theme === 'dark');
-    html.style.setProperty('--fy-a', accent);
+    const effectiveAccent = theme === 'dark' && accent === '#242424' ? '#ffffff' : accent;
+    html.style.setProperty('--fy-a', effectiveAccent);
   }, [theme, accent]);
 
   const setTheme = useCallback((next: AppTheme) => {

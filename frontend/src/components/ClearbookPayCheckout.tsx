@@ -82,7 +82,7 @@ export function ClearbookPayCheckout({
       width: 240,
       margin: 2,
       errorCorrectionLevel: 'M',
-      color: { dark: '#062E1F', light: '#FFFFFF' },
+      color: { dark: '#242424', light: '#FFFFFF' },
     })
       .then((url) => {
         if (!cancelled) setQrDataUrl(url);
@@ -255,7 +255,7 @@ export function ClearbookPayCheckout({
             <button
               type="button"
               onClick={onDoneNavigate}
-              className="px-4 py-2 rounded-xl bg-[#062E1F] hover:bg-[#0B3B28] text-white text-xs font-semibold transition"
+              className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold transition"
             >
               Return to Billing Settings
             </button>
@@ -409,7 +409,7 @@ export function ClearbookPayCheckout({
                 <div className="flex flex-wrap items-center gap-2">
                   <a
                     href={session.upi_uri}
-                    className="px-3.5 py-2 rounded-xl bg-[#062E1F] hover:bg-[#0B3B28] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition shadow-sm"
+                    className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition shadow-sm"
                   >
                     <Smartphone className="w-3.5 h-3.5" />
                     <span>Open in UPI App</span>
@@ -611,7 +611,7 @@ export function ClearbookPayCheckout({
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-4 py-2 rounded-xl bg-[#062E1F] hover:bg-[#0B3B28] text-white text-xs font-semibold shadow-sm transition disabled:opacity-50"
+                className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold shadow-sm transition disabled:opacity-50"
               >
                 {submitting ? 'Submitting UTR…' : 'Submit Payment Reference'}
               </button>

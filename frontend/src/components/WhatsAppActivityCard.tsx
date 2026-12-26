@@ -11,7 +11,7 @@ export function WhatsAppActivityCard({ onOpenSimulator }: WhatsAppActivityCardPr
   return (
     <section
       aria-label="WhatsApp Activity"
-      className="rounded-[20px] bg-card border border-border/60 p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col justify-between gap-4 sm:gap-5 h-full"
+      className="rounded-[16px] bg-card border border-border p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col justify-between gap-4 sm:gap-5 h-full"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2 border-b border-border/70 pb-3.5">
@@ -44,7 +44,7 @@ export function WhatsAppActivityCard({ onOpenSimulator }: WhatsAppActivityCardPr
         <button
           type="button"
           onClick={onOpenSimulator}
-          className="fy-focus fy-ghost w-full h-11 rounded-full flex items-center justify-center gap-2 text-[13.5px] font-semibold transition-colors"
+          className="fy-focus fy-ghost w-full h-11 rounded-[12px] flex items-center justify-center gap-2 text-[13.5px] font-semibold transition-colors"
         >
           <BoltIcon className="w-4 h-4 text-[var(--fy-mark)] fill-current" />
           <span>Test WhatsApp Bot Simulator</span>

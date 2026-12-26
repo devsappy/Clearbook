@@ -9,6 +9,14 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ["'Cal Sans'", "'calSans'", "'Plus Jakarta Sans'", "system-ui", "sans-serif"],
+      },
+      borderRadius: {
+        lg: "var(--radius)",
+        md: "calc(var(--radius) - 4px)",
+        sm: "calc(var(--radius) - 8px)",
+      },
       spacing: {
         '4.5': '1.125rem',
       },

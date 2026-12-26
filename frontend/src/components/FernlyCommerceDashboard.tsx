@@ -107,7 +107,7 @@ function Magnetic({
         mx.set(0);
         my.set(0);
       }}
-      className={`fy-focus inline-flex h-11 sm:h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 sm:px-6 text-[14.5px] font-medium transition-[background-color,box-shadow,color] duration-200 ${className}`}
+      className={`fy-focus inline-flex h-10 sm:h-11 items-center justify-center gap-2 whitespace-nowrap rounded-[12px] px-4 sm:px-5 text-[14px] font-medium transition-[background-color,box-shadow,color] duration-200 ${className}`}
     >
       {children}
     </motion.button>
@@ -155,7 +155,7 @@ function Card({
       animate="show"
       aria-label={label}
       style={area ? { gridArea: area } : undefined}
-      className={`relative min-w-0 rounded-[20px] bg-card p-4 sm:p-5 shadow-[var(--fy-shadow)] border border-border/50 flex flex-col ${className}`}
+      className={`relative min-w-0 rounded-[16px] bg-card p-5 sm:p-6 shadow-[var(--fy-shadow)] border border-border/70 flex flex-col ${className}`}
     >
       {children}
     </motion.section>
@@ -288,9 +288,9 @@ function RevenueBarsCard({
 
   const barBg = (kind: RevenueBarItem['kind']) => {
     if (kind === 'plan') return undefined;
-    if (kind === 'light') return 'linear-gradient(180deg, var(--fy-400), var(--fy-600))';
-    if (kind === 'mid') return 'linear-gradient(180deg, var(--fy-600), var(--fy-700))';
-    return 'linear-gradient(180deg, var(--fy-800), var(--fy-950))';
+    if (kind === 'light') return 'linear-gradient(180deg, hsl(var(--chart-4)), hsl(var(--chart-3)))';
+    if (kind === 'mid') return 'linear-gradient(180deg, hsl(var(--chart-3)), hsl(var(--chart-1)))';
+    return 'linear-gradient(180deg, hsl(var(--chart-2)), hsl(var(--chart-1)))';
   };
 
   const showTip = (el: HTMLElement | null, item: RevenueBarItem) => {
@@ -381,8 +381,8 @@ function DeliveryGauge({ deliveredPct, transitPct }: { deliveredPct: number; tra
 
   const n = useCountUp(safeDel, 1.2);
   const segs = [
-    { k: 'done', len: safeDel, off: 0, stroke: 'var(--fy-600)' },
-    { k: 'transit', len: safeTransit, off: -safeDel, stroke: 'var(--fy-950)' },
+    { k: 'done', len: safeDel, off: 0, stroke: 'hsl(var(--chart-1))' },
+    { k: 'transit', len: safeTransit, off: -safeDel, stroke: 'hsl(var(--chart-2))' },
     { k: 'rest', len: pendingRem, off: -(safeDel + safeTransit), stroke: `url(#${pid})` },
   ].filter((s) => s.len > 0);
 
@@ -606,7 +606,7 @@ export function FernlyCommerceDashboard({
               <button
                 type="button"
                 onClick={() => onOpenTab(alerts?.courier_settlements_pending ? 'settlements' : 'attention')}
-                className="fy-focus fy-primary inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full px-4 text-[13.5px] font-medium"
+                className="fy-focus fy-primary inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-[12px] px-4 text-[13.5px] font-medium"
               >
                 <Truck className="h-[17px] w-[17px]" strokeWidth={1.8} aria-hidden="true" />
                 <span>{alerts?.courier_settlements_pending ? 'Reconcile Couriers' : 'Review Attention'}</span>
@@ -657,7 +657,7 @@ export function FernlyCommerceDashboard({
             <section
               aria-label="Cash in hand"
               style={{ gridArea: 'tr' }}
-              className="fy-swirl fy-grow min-w-0 rounded-[20px] p-4 sm:p-5 flex flex-col justify-between"
+              className="fy-swirl fy-grow min-w-0 rounded-[16px] p-5 sm:p-6 flex flex-col justify-between"
             >
               <div className="flex items-center justify-between gap-2 min-h-[34px]">
                 <h2 className="text-[17px] font-medium tracking-[-0.02em] text-white/95">Cash &amp; Balances</h2>
@@ -679,7 +679,7 @@ export function FernlyCommerceDashboard({
                 <button
                   type="button"
                   onClick={() => onOpenTab('money')}
-                  className="fy-focus fy-on-dark-pill flex-1 min-w-0 h-10 px-3.5 whitespace-nowrap rounded-full font-semibold text-[13px] transition-colors inline-flex items-center justify-center gap-1.5"
+                  className="fy-focus fy-on-dark-pill flex-1 min-w-0 h-10 px-3.5 whitespace-nowrap rounded-[12px] font-semibold text-[13px] transition-colors inline-flex items-center justify-center gap-1.5"
                 >
                   <Wallet className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span className="truncate">Money &amp; Cash</span>
@@ -689,7 +689,7 @@ export function FernlyCommerceDashboard({
                   onClick={onRefresh}
                   aria-label="Refresh Cash & Ledger"
                   title="Refresh Ledger"
-                  className="fy-focus grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors"
+                  className="fy-focus grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-white/15 text-white hover:bg-white/25 transition-colors"
                 >
                   <RotateCw className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -757,11 +757,11 @@ export function FernlyCommerceDashboard({
             <DeliveryGauge deliveredPct={deliveryPct} transitPct={transitPct} />
             <ul className="mt-3 pt-3 border-t border-border/50 flex flex-wrap justify-between gap-2 text-[12px] font-medium text-[var(--fy-faint)] tabular-nums">
               <li className="flex items-center gap-1.5">
-                <i className="h-2.5 w-2.5 rounded-full bg-[var(--fy-600)]" aria-hidden="true" />
+                <i className="h-2.5 w-2.5 rounded-full bg-foreground" aria-hidden="true" />
                 Delivered ({deliveryPct}%)
               </li>
               <li className="flex items-center gap-1.5">
-                <i className="h-2.5 w-2.5 rounded-full bg-[var(--fy-950)]" aria-hidden="true" />
+                <i className="h-2.5 w-2.5 rounded-full bg-[#6701e6]" aria-hidden="true" />
                 In Transit ({transitPct}%)
               </li>
               <li className="flex items-center gap-1.5">

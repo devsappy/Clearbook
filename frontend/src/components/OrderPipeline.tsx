@@ -29,7 +29,7 @@ export function OrderPipeline({ pipeline, netMarginPct, onNavigateOrders }: Orde
   return (
     <section
       aria-label="Order and Profit Pipeline"
-      className="rounded-[20px] bg-card border border-border/60 p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col gap-4 sm:gap-5"
+      className="rounded-[16px] bg-card border border-border p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col gap-4 sm:gap-5"
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -45,7 +45,7 @@ export function OrderPipeline({ pipeline, netMarginPct, onNavigateOrders }: Orde
           <button
             type="button"
             onClick={onNavigateOrders}
-            className="fy-focus fy-chip inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-card px-3 py-1.5 text-[12px] font-medium text-[var(--fy-strong)] transition-colors"
+            className="fy-focus fy-chip inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[12px] bg-card px-3 py-1.5 text-[12px] font-medium text-foreground transition-colors"
           >
             <span>Reconciliation Funnel</span>
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -90,7 +90,7 @@ export function OrderPipeline({ pipeline, netMarginPct, onNavigateOrders }: Orde
         {/* 6th box: Net Profit indicator aligned on the same card grid */}
         <div className="fy-hero relative rounded-[16px] p-3.5 sm:p-4 flex flex-col justify-between min-h-[104px]">
           <div className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-emerald-300 shrink-0" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-[#6701e6] shrink-0" aria-hidden="true" />
             <span className="text-[11.5px] sm:text-[12px] font-medium leading-tight text-white/85">Net Profit</span>
           </div>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">

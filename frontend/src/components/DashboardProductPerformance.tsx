@@ -24,7 +24,7 @@ export function DashboardProductPerformance({
   return (
     <section
       aria-label="Product Performance"
-      className="rounded-[20px] bg-card border border-border/60 p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col gap-4"
+      className="rounded-[16px] bg-card border border-border p-5 sm:p-6 shadow-[var(--fy-shadow)] flex flex-col gap-4"
     >
       {/* Card Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-border/70">
@@ -46,7 +46,7 @@ export function DashboardProductPerformance({
           <button
             type="button"
             onClick={onViewAll}
-            className="fy-focus fy-chip inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-card px-3 py-1.5 text-[12px] font-medium text-[var(--fy-strong)] transition-colors"
+            className="fy-focus fy-chip inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[12px] bg-card px-3 py-1.5 text-[12px] font-medium text-foreground transition-colors"
           >
             <span>Full Economics Report</span>
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
