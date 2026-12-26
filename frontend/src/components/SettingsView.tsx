@@ -14,6 +14,7 @@ import {
 } from '@/types';
 import { CheckIcon, CloseIcon } from './icons';
 import { ClearbookPayCheckout } from './ClearbookPayCheckout';
+import { SquishyPricingCard } from './ui/squishy-pricing';
 import { ArrowLeft, Check, CreditCard, Moon, QrCode, Receipt, ShieldCheck, Sun } from 'lucide-react';
 
 interface RazorpayInstance {
@@ -1434,7 +1435,9 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
           aria-labelledby="clearbook-upgrade-title"
         >
           <div
-            className="bg-card text-card-foreground border border-border rounded-[24px] max-w-3xl w-full p-6 shadow-[var(--fy-pop)] flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
+            className={`bg-card text-card-foreground border border-border rounded-[24px] w-full p-6 shadow-[var(--fy-pop)] flex flex-col gap-4 max-h-[90vh] overflow-y-auto overflow-x-hidden transition-[max-width] duration-200 ${
+              clearpaySession ? 'max-w-3xl' : 'max-w-5xl'
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-border/70">
@@ -1592,8 +1595,8 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
             {billingLoading && !billingData ? (
               <div className="py-10 text-center text-xs text-muted-foreground">Loading Clearbook plan catalog…</div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(billingData?.plans || []).map((plan) => {
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 py-1 px-0.5">
+                {(billingData?.plans || []).map((plan, idx) => {
                   const isSelected = selectedPlanId === plan.id;
                   const tIdx = Math.max(0, Math.min(plan.tiers.length - 1, tierByPlan[plan.id] ?? 0));
                   const activeTier = plan.tiers[tIdx];
@@ -1603,28 +1606,22 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                   const totalMinor = Math.max(100, Math.round(totalUsd * rate * 100));
 
                   return (
-                    <div
+                    <SquishyPricingCard
                       key={plan.id}
-                      onClick={() => setSelectedPlanId(plan.id)}
-                      className={`cursor-pointer rounded-2xl border p-4 transition flex flex-col justify-between gap-3 ${
-                        isSelected
-                          ? 'border-primary bg-primary/5 ring-1 ring-primary'
-                          : 'border-border bg-background/50 hover:border-foreground/30'
-                      }`}
-                    >
-                      <div className="flex flex-col gap-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-bold text-foreground">{plan.name}</span>
-                          {plan.popular && (
-                            <span className="rounded-full bg-[var(--fy-soft)] text-[var(--fy-text)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-                              Popular
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground leading-snug">{plan.tagline}</p>
-
-                        {plan.tiers.length > 1 ? (
-                          <div onClick={(e) => e.stopPropagation()} className="mt-1">
+                      variantIndex={idx}
+                      label={plan.name}
+                      popular={Boolean(plan.popular)}
+                      selected={isSelected}
+                      monthlyPrice={formatBillingAmount(totalMinor, checkoutCurrency)}
+                      periodSuffix={billingInterval === 'yearly' ? 'Year' : 'Month'}
+                      subPriceLabel={`$${monthlyUsd}/mo · ${activeTier.label}`}
+                      description={plan.tagline}
+                      cta={isSelected ? 'Selected Plan' : `Choose ${plan.name}`}
+                      onSelect={() => setSelectedPlanId(plan.id)}
+                      onCtaClick={() => setSelectedPlanId(plan.id)}
+                      tierSlot={
+                        plan.tiers.length > 1 ? (
+                          <div onClick={(e) => e.stopPropagation()}>
                             <select
                               aria-label={`${plan.name} monthly volume`}
                               value={tIdx}
@@ -1632,34 +1629,18 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                                 setSelectedPlanId(plan.id);
                                 setTierByPlan((prev) => ({ ...prev, [plan.id]: Number(e.target.value) }));
                               }}
-                              className="w-full text-xs px-2.5 py-1.5 rounded-xl border border-input bg-card text-foreground"
+                              className="w-full rounded-lg border border-white/30 bg-white/15 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-white/60"
                             >
                               {plan.tiers.map((t, i) => (
-                                <option key={t.label} value={i}>
+                                <option key={t.label} value={i} className="bg-white text-slate-900">
                                   {t.label}
                                 </option>
                               ))}
                             </select>
                           </div>
-                        ) : (
-                          <span className="text-[11px] font-semibold text-foreground/80">{activeTier.label}</span>
-                        )}
-                      </div>
-
-                      <div className="pt-2 border-t border-border/60 flex items-baseline justify-between gap-2">
-                        <div>
-                          <span className="text-lg font-bold font-mono tabular-nums text-foreground">
-                            {formatBillingAmount(totalMinor, checkoutCurrency)}
-                          </span>
-                          <span className="text-[11px] text-muted-foreground ml-1">
-                            / {billingInterval === 'yearly' ? 'year' : 'month'}
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-muted-foreground font-mono">
-                          (${monthlyUsd}/mo)
-                        </span>
-                      </div>
-                    </div>
+                        ) : undefined
+                      }
+                    />
                   );
                 })}
               </div>
