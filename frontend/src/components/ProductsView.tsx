@@ -1345,24 +1345,24 @@ export function ProductsView({
       )}
       {/* Bulk Action Modal (PDF Requirement 6) */}
       {bulkModalType && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl p-6 border border-slate-200 max-w-sm w-full shadow-2xl flex flex-col gap-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-neutral-950 rounded-3xl p-5 sm:p-7 border border-neutral-200 dark:border-neutral-800 max-w-md w-full shadow-2xl flex flex-col gap-5">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="text-base sm:text-lg font-semibold text-neutral-900 dark:text-neutral-100">
                 {bulkModalType === 'cost'
                   ? 'Bulk Update Cost Price'
                   : bulkModalType === 'selling'
                   ? 'Change Selling Price'
                   : 'Update Stock Units'}
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-1">
                 Applying to {selectedIds.size} selected products.
               </p>
             </div>
 
-            <form onSubmit={handleBulkExecute} className="flex flex-col gap-3">
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-slate-700">
+            <form onSubmit={handleBulkExecute} className="flex flex-col gap-4">
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
                   {bulkModalType === 'stock' ? 'New Stock Quantity' : `New Price (${sym})`}
                 </label>
                 <input
@@ -1373,25 +1373,25 @@ export function ProductsView({
                   placeholder={bulkModalType === 'stock' ? 'e.g. 50' : 'e.g. 450.00'}
                   value={bulkInputValue}
                   onChange={(e) => setBulkInputValue(e.target.value)}
-                  className="text-xs px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#025033]"
+                  className="h-12 text-sm font-medium px-3.5 border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-neutral-900/15 dark:focus:ring-neutral-100/20"
                   autoFocus
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-neutral-200 dark:border-neutral-800">
                 <button
                   type="button"
                   onClick={() => setBulkModalType(null)}
-                  className="px-3 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="rounded-xl px-5 h-11 border border-neutral-300 dark:border-neutral-700 bg-transparent hover:bg-neutral-100 dark:hover:bg-neutral-800 text-sm font-medium text-neutral-800 dark:text-neutral-200 transition"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isExecutingBulk}
-                  className="px-4 py-2 bg-[#025033] hover:bg-[#05572F] text-white rounded-xl text-xs font-bold transition shadow-sm"
+                  className="px-6 h-11 bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-neutral-200 dark:text-neutral-900 text-white rounded-xl text-sm font-medium transition disabled:opacity-50"
                 >
-                  {isExecutingBulk ? 'Applying Changes...' : 'Apply to Selected'}
+                  {isExecutingBulk ? 'Applying Changes…' : 'Apply to Selected'}
                 </button>
               </div>
             </form>

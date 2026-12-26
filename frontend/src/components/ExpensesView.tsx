@@ -767,17 +767,22 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal, s
 
       {/* Recurring Overhead Modal */}
       {recurringModalOpen && (
-        <div className="fixed inset-0 z-50 bg-[#111827]/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl flex flex-col gap-4 border border-[#E5EAE7]">
-            <div className="flex items-center justify-between pb-3 border-b border-[#F3F4F6]">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-neutral-950 rounded-3xl max-w-xl w-full p-5 sm:p-7 shadow-2xl flex flex-col gap-5 border border-neutral-200 dark:border-neutral-800 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold text-[#111827]">Recurring overhead heads</h3>
-                <p className="text-xs text-[#6B7280] mt-0.5">Fixed costs posted automatically each month</p>
+                <h3 className="text-base sm:text-lg font-semibold text-neutral-900 dark:text-neutral-100">
+                  Recurring overhead heads
+                </h3>
+                <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-1">
+                  Fixed costs posted automatically each month
+                </p>
               </div>
               <button
+                type="button"
                 onClick={() => setRecurringModalOpen(false)}
                 aria-label="Close modal"
-                className="text-[#6B7280] hover:text-[#111827] p-1"
+                className="text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200 p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition"
               >
                 <CloseIcon className="w-4 h-4" />
               </button>
@@ -789,23 +794,28 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal, s
                 recurring.items.map((item) => (
                   <div
                     key={item.id || item.head}
-                    className="p-3 rounded-xl border border-[#E5EAE7] bg-[#FAFCF9] flex items-center justify-between"
+                    className="p-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900/50 flex items-center justify-between"
                   >
                     <div className="flex flex-col">
-                      <span className="text-xs font-semibold text-[#111827] capitalize">{item.name || formatHeadTitle(item.head)}</span>
-                      <span className="text-[11px] text-[#6B7280]">
+                      <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100 capitalize">
+                        {item.name || formatHeadTitle(item.head)}
+                      </span>
+                      <span className="text-xs text-neutral-600 dark:text-neutral-400">
                         Day {item.posts_on_day} of month · Next: {formatNextDate(item.next_date)}
                       </span>
                     </div>
                     <div className="flex items-center gap-2.5">
-                      <span className="text-xs font-bold text-[#111827] tabular-nums">{sym}{formatNumber(item.amount_poisha / 100)}/mo</span>
+                      <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 tabular-nums">
+                        {sym}
+                        {formatNumber(item.amount_poisha / 100)}/mo
+                      </span>
                       <button
                         type="button"
                         onClick={() => handleToggleRecurringActive(item)}
-                        className={`px-2 py-0.5 rounded text-[11px] font-semibold border transition ${
+                        className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition ${
                           (item as any).active !== false
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                            : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800'
+                            : 'bg-neutral-100 text-neutral-600 border-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:border-neutral-700'
                         }`}
                       >
                         {(item as any).active !== false ? 'Active' : 'Paused'}
@@ -814,20 +824,20 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal, s
                   </div>
                 ))
               ) : (
-                <div className="py-4 text-center text-xs text-[#9CA3AF]">
+                <div className="py-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
                   No recurring overheads configured yet.
                 </div>
               )}
             </div>
 
             {/* Add New Recurring Expense Inline */}
-            <form onSubmit={handleAddRecurring} className="flex flex-col gap-2.5 pt-3 border-t border-[#F3F4F6]">
-              <span className="text-xs font-semibold text-[#111827]">Add new recurring expense</span>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <form onSubmit={handleAddRecurring} className="flex flex-col gap-3 pt-4 border-t border-neutral-200 dark:border-neutral-800">
+              <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100">Add new recurring expense</span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <select
                   value={newRecHead}
                   onChange={(e) => setNewRecHead(e.target.value)}
-                  className="text-xs px-2.5 py-1.5 border border-[#E5EAE7] rounded-xl bg-white text-[#111827]"
+                  className="h-12 text-sm px-3.5 border border-neutral-300 dark:border-neutral-700 rounded-xl bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100"
                 >
                   <option value="rent">Rent</option>
                   <option value="salary">Salary</option>
@@ -840,7 +850,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal, s
                   placeholder={`Amount (${sym})`}
                   value={newRecAmount}
                   onChange={(e) => setNewRecAmount(e.target.value)}
-                  className="text-xs px-2.5 py-1.5 border border-[#E5EAE7] rounded-xl bg-white text-[#111827]"
+                  className="h-12 text-sm px-3.5 border border-neutral-300 dark:border-neutral-700 rounded-xl bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100"
                   required
                 />
                 <input
@@ -850,27 +860,27 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal, s
                   placeholder="Day (1-28)"
                   value={newRecDay}
                   onChange={(e) => setNewRecDay(e.target.value)}
-                  className="text-xs px-2.5 py-1.5 border border-[#E5EAE7] rounded-xl bg-white text-[#111827]"
+                  className="h-12 text-sm px-3.5 border border-neutral-300 dark:border-neutral-700 rounded-xl bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100"
                   required
                 />
               </div>
-              <button
-                type="submit"
-                disabled={isCreatingRec}
-                className="w-full bg-[#025033] hover:bg-[#033F28] text-white py-2 rounded-xl text-xs font-medium transition disabled:opacity-50"
-              >
-                {isCreatingRec ? 'Saving...' : '+ Add recurring overhead'}
-              </button>
+              <div className="flex flex-col sm:flex-row justify-end gap-3 pt-4 border-t border-neutral-200 dark:border-neutral-800">
+                <button
+                  type="button"
+                  onClick={() => setRecurringModalOpen(false)}
+                  className="rounded-xl px-5 h-12 border border-neutral-300 dark:border-neutral-700 bg-transparent hover:bg-neutral-100 dark:hover:bg-neutral-800 text-sm font-medium text-neutral-800 dark:text-neutral-200 transition"
+                >
+                  Done
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingRec}
+                  className="bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-neutral-200 dark:text-neutral-900 text-white px-6 h-12 rounded-xl text-sm font-medium transition disabled:opacity-50"
+                >
+                  {isCreatingRec ? 'Saving…' : '+ Add recurring overhead'}
+                </button>
+              </div>
             </form>
-
-            <div className="flex justify-end pt-2 border-t border-[#F3F4F6]">
-              <button
-                onClick={() => setRecurringModalOpen(false)}
-                className="bg-white hover:bg-slate-50 border border-[#E5EAE7] text-[#111827] px-4 py-2 rounded-xl text-xs font-medium transition"
-              >
-                Done
-              </button>
-            </div>
           </div>
         </div>
       )}

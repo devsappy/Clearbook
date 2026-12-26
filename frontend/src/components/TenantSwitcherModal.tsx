@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Check, Search, Shield } from 'lucide-react';
 import { api } from '@/lib/api';
-import { ShieldIcon, SearchIcon, CheckIcon } from './icons';
 import { useEscapeKey } from '@/lib/useEscapeKey';
+import { InputModal, InputModalSecondaryButton, MODAL_INPUT_CLASS } from './ui/input-modal';
 
 interface Tenant {
   id: number;
@@ -46,8 +47,6 @@ export function TenantSwitcherModal({
       .finally(() => setLoading(false));
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
   const filtered = tenants.filter(
     (t) =>
       t.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -55,43 +54,37 @@ export function TenantSwitcherModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#00432C]/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-[#FFFFFF] rounded-3xl max-w-md w-full p-6 shadow-2xl border border-[#E5EAE7] flex flex-col gap-4 animate-in fade-in zoom-in-95 duration-150">
-        
-        <div className="flex items-center justify-between border-b border-[#E5EAE7] pb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-[#025033] text-[#CAE4D8] flex items-center justify-center border border-[#00432C]">
-              <ShieldIcon className="w-4 h-4 text-[#CAE4D8]" />
-            </div>
-            <div>
-              <h3 className="font-bold text-[#025033] text-sm">Switch Tenant Dashboard</h3>
-              <p className="text-[11px] text-[#3A8067]">Developer impersonation mode</p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-7 h-7 rounded-full hover:bg-[#E6F7EF] text-[#3A8067] flex items-center justify-center font-bold text-lg transition"
-          >
-            &times;
-          </button>
+    <InputModal
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidthClass="max-w-md"
+      icon={<Shield className="w-5 h-5 sm:w-6 sm:h-6" />}
+      title="Switch Tenant Dashboard"
+      description="Inspect live double-entry books for any merchant tenant."
+      footer={
+        <div className="flex w-full items-center justify-between gap-3">
+          <span className="text-xs text-neutral-500 dark:text-neutral-400">
+            All metrics scope to chosen tenant
+          </span>
+          <InputModalSecondaryButton onClick={onClose}>Close</InputModalSecondaryButton>
         </div>
-
-        {/* Search */}
+      }
+    >
+      <div className="space-y-4">
         <div className="relative">
-          <SearchIcon className="w-3.5 h-3.5 text-[#3A8067] absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Search stores or owners..."
+            placeholder="Search stores or owners…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl pl-8 pr-3 py-2 text-xs text-[#025033] focus:outline-none focus:border-[#025033] font-medium placeholder-[#3A8067]"
+            className={`${MODAL_INPUT_CLASS} pl-10`}
           />
         </div>
 
-        {/* Tenant List */}
         <div className="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1">
           {loading && (
-            <div className="py-8 text-center text-xs text-[#3A8067]">Loading tenants...</div>
+            <div className="py-8 text-center text-sm text-neutral-500">Loading tenants…</div>
           )}
 
           {!loading &&
@@ -99,52 +92,55 @@ export function TenantSwitcherModal({
               const isSelected = t.id === activeMerchantId;
               return (
                 <button
+                  type="button"
                   key={t.id}
                   onClick={() => {
                     onSelectTenant(t.id, t.name);
                     onClose();
                   }}
-                  className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between transition ${
+                  className={`w-full p-4 rounded-xl border text-left flex items-center justify-between transition ${
                     isSelected
-                      ? 'bg-[#E6F7EF] border-[#025033] ring-1 ring-[#CAE4D8]'
-                      : 'bg-[#FFFFFF] border-[#E5EAE7] hover:border-[#3A8067] hover:bg-[#FAFCF9]'
+                      ? 'border-neutral-400 dark:border-neutral-600 bg-neutral-100 dark:bg-neutral-800'
+                      : 'border-neutral-200 dark:border-neutral-700 hover:border-neutral-300 dark:hover:border-neutral-600 bg-white dark:bg-neutral-900/50'
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-[#025033] text-[#CAE4D8] font-black text-xs flex items-center justify-center shrink-0 border border-[#00432C]">
-                      {t.name.split(' ').map((n) => n[0]).slice(0, 2).join('')}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-neutral-900 dark:bg-neutral-700 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                      {t.name
+                        .split(' ')
+                        .map((n) => n[0])
+                        .slice(0, 2)
+                        .join('')}
                     </div>
-                    <div className="flex flex-col">
+                    <div className="flex flex-col min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-[#025033] text-xs">{t.name}</span>
-                        <span className="text-[10px] text-[#3A8067] font-mono">#{t.id}</span>
+                        <span className="font-semibold text-neutral-900 dark:text-neutral-100 text-sm truncate">
+                          {t.name}
+                        </span>
+                        <span className="text-xs text-neutral-500 font-mono">#{t.id}</span>
                       </div>
-                      <span className="text-[11px] text-[#3A8067]">
+                      <span className="text-xs text-neutral-600 dark:text-neutral-400 truncate">
                         Owner: {t.owner.name} &bull; {t.metrics.total_orders} orders
                       </span>
                     </div>
                   </div>
 
                   {isSelected && (
-                    <span className="text-xs font-bold text-[#025033] bg-[#CAE4D8] px-2 py-0.5 rounded-full flex items-center gap-1 border border-[#3A8067]">
-                      <CheckIcon className="w-3 h-3 text-[#025033]" /> Active
+                    <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/30 px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 shrink-0">
+                      <Check className="w-3 h-3" /> Active
                     </span>
                   )}
                 </button>
               );
             })}
-        </div>
 
-        <div className="pt-2 border-t border-[#E5EAE7] flex items-center justify-between text-[11px] text-[#3A8067]">
-          <span>All metrics scope to chosen tenant</span>
-          <button
-            onClick={onClose}
-            className="px-3 py-1.5 rounded-xl text-[#025033] hover:bg-[#E6F7EF] font-semibold transition"
-          >
-            Close
-          </button>
+          {!loading && filtered.length === 0 && (
+            <div className="py-8 text-center text-sm text-neutral-500">
+              No matching tenants found.
+            </div>
+          )}
         </div>
       </div>
-    </div>
+    </InputModal>
   );
 }

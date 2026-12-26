@@ -1,11 +1,22 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import { CloseIcon, PlusIcon, FileTextIcon, CameraIcon } from './icons';
+import React, { useEffect, useRef, useState } from 'react';
+import { FileText, PackagePlus, Plus, Upload } from 'lucide-react';
 import { Product, SupplierItem } from '@/types';
 import { api, apiSuppliers } from '@/lib/api';
 import { useCurrency } from '@/lib/currencyContext';
 import { useEscapeKey } from '@/lib/useEscapeKey';
+import {
+  InputModal,
+  InputModalDropzone,
+  InputModalField,
+  InputModalPrimaryButton,
+  InputModalSecondaryButton,
+  InputModalTabs,
+  MODAL_INPUT_CLASS,
+  MODAL_SELECT_CLASS,
+  MODAL_SURFACE_CARD_CLASS,
+} from './ui/input-modal';
 
 interface PurchaseModalProps {
   isOpen: boolean;
@@ -17,6 +28,7 @@ interface PurchaseModalProps {
 export function PurchaseModal({ isOpen, onClose, products, onSuccess }: PurchaseModalProps) {
   useEscapeKey(isOpen, onClose);
   const { symbol } = useCurrency();
+  const [tab, setTab] = useState<'details' | 'memo'>('details');
   const [suppliers, setSuppliers] = useState<SupplierItem[]>([]);
   const [supplierId, setSupplierId] = useState<number | ''>('');
   const [productId, setProductId] = useState<number>(products[0]?.id || 1);
@@ -27,12 +39,10 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Memo photo upload state (PDF Requirement 7)
   const [memoFileName, setMemoFileName] = useState<string | null>(null);
   const [memoPreview, setMemoPreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Inline Add Supplier
   const [showAddSupplier, setShowAddSupplier] = useState(false);
   const [newSupName, setNewSupName] = useState('');
   const [newSupPhone, setNewSupPhone] = useState('');
@@ -57,8 +67,6 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
         .catch(() => {});
     }
   }, [isOpen]);
-
-  if (!isOpen) return null;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -94,7 +102,7 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
     }
   };
 
-  const q = parseInt(qty) || 0;
+  const q = parseInt(qty, 10) || 0;
   const cost = parseFloat(unitCost) || 0;
   const totalBatchCost = q * cost;
   const paid = parseFloat(paidAmount) || 0;
@@ -103,7 +111,8 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (q <= 0 || cost <= 0) {
-      setError('Please enter valid quantity and unit purchase price');
+      setError('Please enter valid quantity and unit purchase price.');
+      setTab('details');
       return;
     }
 
@@ -128,189 +137,58 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-      <div className="bg-[#FFFFFF] border border-[#CAE4D8] rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <div className="px-6 py-4.5 border-b border-[#E5EAE7] flex items-center justify-between bg-[#FAFCF9]">
-          <div className="flex flex-col">
-            <h2 className="text-base font-extrabold text-[#025033]">Record Product Purchase</h2>
-            <p className="text-xs text-[#3A8067]">
-              Enters stock, recalculates unit cost &amp; updates supplier ledger
-            </p>
-          </div>
-          <button onClick={onClose} className="p-1.5 text-[#3A8067] hover:text-[#025033] rounded-lg transition">
-            <CloseIcon className="w-5 h-5" />
-          </button>
+    <InputModal
+      isOpen={isOpen}
+      onClose={onClose}
+      icon={<PackagePlus className="w-5 h-5 sm:w-6 sm:h-6" />}
+      title="Record Product Purchase"
+      description="Receive inventory batches, recalculate moving-average unit cost, and update your supplier payables ledger."
+      footer={
+        <>
+          <InputModalSecondaryButton onClick={onClose} disabled={loading}>
+            Cancel
+          </InputModalSecondaryButton>
+          <InputModalPrimaryButton type="submit" form="clearbook-purchase-form" disabled={loading}>
+            <Plus className="w-4 h-4" />
+            <span>{loading ? 'Posting Purchase…' : 'Post Stock & Moving Cost'}</span>
+          </InputModalPrimaryButton>
+        </>
+      }
+    >
+      <InputModalTabs
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: 'details', label: 'Purchase Entry', shortLabel: 'Details', icon: <PackagePlus className="w-4 h-4" /> },
+          { id: 'memo', label: 'Upload Supplier Memo', shortLabel: 'Memo', icon: <Upload className="w-4 h-4" /> },
+        ]}
+      />
+
+      {error && (
+        <div className="mb-4 p-3.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-medium">
+          {error}
         </div>
+      )}
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 flex flex-col gap-4 overflow-y-auto">
-          {error && (
-            <div className="p-3 bg-red-50 border border-red-200 text-red-800 text-xs rounded-xl font-semibold">
-              {error}
-            </div>
-          )}
+      <form id="clearbook-purchase-form" onSubmit={handleSubmit} className="space-y-5">
+        <input
+          type="file"
+          ref={fileInputRef}
+          accept="image/*,application/pdf"
+          onChange={handleFileChange}
+          className="hidden"
+        />
 
-          {/* Supplier Selector + Add Inline (PDF Requirement 7) */}
-          <div className="bg-[#FAFCF9] border border-[#E5EAE7] rounded-2xl p-3.5">
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-bold text-[#025033]">Supplier / Vendor</label>
-              <button
-                type="button"
-                onClick={() => setShowAddSupplier(!showAddSupplier)}
-                className="text-[11px] font-bold text-[#025033] hover:underline"
-              >
-                {showAddSupplier ? 'Cancel' : '+ Add New Supplier'}
-              </button>
-            </div>
-
-            {showAddSupplier ? (
-              <div className="space-y-2 pt-1 border-t border-[#E5EAE7]">
-                <input
-                  type="text"
-                  placeholder="New supplier name"
-                  value={newSupName}
-                  onChange={(e) => setNewSupName(e.target.value)}
-                  className="w-full bg-white border border-[#CAE4D8] rounded-xl px-3 py-1.5 text-xs text-[#025033]"
-                />
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="Phone number"
-                    value={newSupPhone}
-                    onChange={(e) => setNewSupPhone(e.target.value)}
-                    className="flex-1 bg-white border border-[#CAE4D8] rounded-xl px-3 py-1.5 text-xs text-[#025033]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCreateSupplierInline}
-                    className="px-3 py-1.5 bg-[#025033] text-white rounded-xl text-xs font-bold"
-                  >
-                    Save
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <select
-                value={supplierId}
-                onChange={(e) => setSupplierId(parseInt(e.target.value) || '')}
-                className="w-full bg-white border border-[#E5EAE7] rounded-xl px-3 py-2 text-xs font-semibold text-[#025033] focus:outline-none focus:border-[#025033]"
-              >
-                <option value="">Select a supplier (or cash purchase)</option>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} {s.phone ? `(${s.phone})` : ''} · Payable: {symbol.trim()}{Math.round(s.payable_balance_taka || 0)}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          {/* Product Selection */}
-          <div>
-            <label className="block text-xs font-bold text-[#025033] mb-1">Product Details</label>
-            <select
-              value={productId}
-              onChange={(e) => setProductId(parseInt(e.target.value))}
-              className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3 py-2 text-xs font-semibold text-[#025033] focus:outline-none focus:border-[#025033]"
-            >
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.sku || `ID #${p.id}`}) — Current Stock: {p.stock_qty || 0}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Quantity & Unit Cost */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-[#025033] mb-1">Quantity Received</label>
-              <input
-                type="number"
-                placeholder="e.g. 50"
-                value={qty}
-                onChange={(e) => setQty(e.target.value)}
-                required
-                min="1"
-                className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3 py-2 text-xs font-bold text-[#025033] placeholder-[#3A8067] focus:outline-none focus:border-[#025033]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-[#025033] mb-1">Unit Cost ({symbol.trim()})</label>
-              <input
-                type="number"
-                step="any"
-                placeholder="e.g. 280"
-                value={unitCost}
-                onChange={(e) => setUnitCost(e.target.value)}
-                required
-                min="0.01"
-                className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3 py-2 text-xs font-bold text-[#025033] placeholder-[#3A8067] focus:outline-none focus:border-[#025033]"
-              />
-            </div>
-          </div>
-
-          {/* Total Value & Payment Split */}
-          <div className="p-3.5 bg-[#E6F7EF] border border-[#CAE4D8] rounded-2xl flex items-center justify-between text-xs">
-            <div>
-              <span className="text-[#3A8067] font-semibold block text-[11px]">Total Batch Cost</span>
-              <span className="text-base font-black text-[#025033]">
-                {symbol.trim()}{totalBatchCost.toLocaleString('en-US')}
-              </span>
-            </div>
-            <div className="text-right">
-              <span className="text-[#3A8067] font-semibold block text-[11px]">
-                {balanceRemaining > 0 ? 'Payable Balance' : 'Fully Paid'}
-              </span>
-              <span className={`text-base font-black ${balanceRemaining > 0 ? 'text-amber-800' : 'text-green-800'}`}>
-                {symbol.trim()}{balanceRemaining.toLocaleString('en-US')}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-[#025033] mb-1">Amount Paid ({symbol.trim()})</label>
-              <input
-                type="number"
-                step="any"
-                placeholder="0 for credit"
-                value={paidAmount}
-                onChange={(e) => setPaidAmount(e.target.value)}
-                className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3 py-2 text-xs font-bold text-[#025033] placeholder-[#3A8067] focus:outline-none focus:border-[#025033]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-[#025033] mb-1">Purchase Date</label>
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                required
-                className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3 py-2 text-xs font-bold text-[#025033] focus:outline-none focus:border-[#025033]"
-              />
-            </div>
-          </div>
-
-          {/* Memo Photo Upload (PDF Requirement 7) */}
-          <div>
-            <label className="block text-xs font-bold text-[#025033] mb-1">
-              Supplier Memo / Invoice Photo
-            </label>
-            <input
-              type="file"
-              ref={fileInputRef}
-              accept="image/*,application/pdf"
-              onChange={handleFileChange}
-              className="hidden"
-            />
+        {tab === 'memo' ? (
+          <div className="space-y-4">
             {memoFileName ? (
-              <div className="flex flex-col gap-2 p-3 rounded-xl bg-white border border-[#CAE4D8]">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 truncate">
-                    <FileTextIcon className="w-4 h-4 text-[#025033] shrink-0" />
-                    <span className="text-xs font-bold text-[#025033] truncate">{memoFileName}</span>
+              <div className={MODAL_SURFACE_CARD_CLASS}>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <FileText className="w-4 h-4 text-neutral-700 dark:text-neutral-300 shrink-0" />
+                    <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100 truncate">
+                      {memoFileName}
+                    </span>
                   </div>
                   <button
                     type="button"
@@ -318,40 +196,182 @@ export function PurchaseModal({ isOpen, onClose, products, onSuccess }: Purchase
                       setMemoFileName(null);
                       setMemoPreview(null);
                     }}
-                    className="text-xs font-bold text-red-600 hover:underline shrink-0 ml-2"
+                    className="text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline shrink-0"
                   >
                     Remove
                   </button>
                 </div>
                 {memoPreview && memoPreview.startsWith('data:image/') && (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={memoPreview} alt="Memo preview" className="h-20 w-auto rounded-lg border border-[#E5EAE7] object-cover self-start" />
+                  <img
+                    src={memoPreview}
+                    alt="Memo preview"
+                    className="mt-3 h-28 w-auto rounded-lg border border-neutral-200 dark:border-neutral-700 object-cover"
+                  />
                 )}
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full py-3 px-4 border border-dashed border-[#CAE4D8] rounded-xl bg-[#FAFCF9] hover:bg-[#E6F7EF] text-xs font-bold text-[#025033] flex items-center justify-center gap-2 transition"
-              >
-                <CameraIcon className="w-4 h-4 shrink-0" />
-                <span>Upload Memo / Receipt Photo</span>
-              </button>
+              <InputModalDropzone
+                title="Drop supplier invoice or memo here"
+                subtitle="Support for PDF, PNG, JPG receipts up to 10MB"
+                buttonLabel="Browse Memo Files"
+                onBrowse={() => fileInputRef.current?.click()}
+              />
             )}
           </div>
+        ) : (
+          <>
+            <div className={MODAL_SURFACE_CARD_CLASS}>
+              <InputModalField
+                label="Supplier / Vendor"
+                htmlFor="purchase-supplier"
+                rightSlot={
+                  <button
+                    type="button"
+                    onClick={() => setShowAddSupplier(!showAddSupplier)}
+                    className="text-xs font-semibold text-neutral-900 dark:text-neutral-200 hover:underline"
+                  >
+                    {showAddSupplier ? 'Cancel' : '+ Add New Supplier'}
+                  </button>
+                }
+              >
+                {showAddSupplier ? (
+                  <div className="space-y-2.5 pt-1">
+                    <input
+                      type="text"
+                      placeholder="New supplier name"
+                      value={newSupName}
+                      onChange={(e) => setNewSupName(e.target.value)}
+                      className={MODAL_INPUT_CLASS}
+                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Phone number"
+                        value={newSupPhone}
+                        onChange={(e) => setNewSupPhone(e.target.value)}
+                        className={MODAL_INPUT_CLASS}
+                      />
+                      <InputModalPrimaryButton type="button" onClick={handleCreateSupplierInline} className="px-5">
+                        Save
+                      </InputModalPrimaryButton>
+                    </div>
+                  </div>
+                ) : (
+                  <select
+                    id="purchase-supplier"
+                    value={supplierId}
+                    onChange={(e) => setSupplierId(parseInt(e.target.value, 10) || '')}
+                    className={MODAL_SELECT_CLASS}
+                  >
+                    <option value="">Select a supplier (or cash purchase)</option>
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} {s.phone ? `(${s.phone})` : ''} · Payable: {symbol.trim()}
+                        {Math.round(s.payable_balance_taka || 0)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </InputModalField>
+            </div>
 
-          <div className="pt-2">
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] font-bold text-xs py-3 rounded-xl transition shadow-sm flex items-center justify-center gap-1.5"
-            >
-              <PlusIcon className="w-3.5 h-3.5" />
-              <span>{loading ? 'Posting Purchase...' : 'Post Stock & Moving Cost'}</span>
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+            <InputModalField label="Product SKU" htmlFor="purchase-product" badge="Weighted COGS">
+              <select
+                id="purchase-product"
+                value={productId}
+                onChange={(e) => setProductId(parseInt(e.target.value, 10))}
+                className={MODAL_SELECT_CLASS}
+              >
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.sku || `ID #${p.id}`}) — Current Stock: {p.stock_qty || 0}
+                  </option>
+                ))}
+              </select>
+            </InputModalField>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
+              <InputModalField label="Quantity Received" htmlFor="purchase-qty">
+                <input
+                  id="purchase-qty"
+                  type="number"
+                  placeholder="e.g. 50"
+                  value={qty}
+                  onChange={(e) => setQty(e.target.value)}
+                  required
+                  min="1"
+                  className={MODAL_INPUT_CLASS}
+                />
+              </InputModalField>
+              <InputModalField label={`Unit Cost (${symbol.trim()})`} htmlFor="purchase-unit-cost">
+                <input
+                  id="purchase-unit-cost"
+                  type="number"
+                  step="any"
+                  placeholder="e.g. 280"
+                  value={unitCost}
+                  onChange={(e) => setUnitCost(e.target.value)}
+                  required
+                  min="0.01"
+                  className={MODAL_INPUT_CLASS}
+                />
+              </InputModalField>
+            </div>
+
+            <div className={`${MODAL_SURFACE_CARD_CLASS} flex items-center justify-between`}>
+              <div>
+                <span className="text-neutral-600 dark:text-neutral-400 font-medium block text-xs">
+                  Total Batch Cost
+                </span>
+                <span className="text-base sm:text-lg font-bold text-neutral-900 dark:text-neutral-100 tabular-nums">
+                  {symbol.trim()}
+                  {totalBatchCost.toLocaleString('en-US')}
+                </span>
+              </div>
+              <div className="text-right">
+                <span className="text-neutral-600 dark:text-neutral-400 font-medium block text-xs">
+                  {balanceRemaining > 0 ? 'Payable Balance' : 'Fully Paid'}
+                </span>
+                <span
+                  className={`text-base sm:text-lg font-bold tabular-nums ${
+                    balanceRemaining > 0
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-emerald-600 dark:text-emerald-400'
+                  }`}
+                >
+                  {symbol.trim()}
+                  {balanceRemaining.toLocaleString('en-US')}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
+              <InputModalField label={`Amount Paid (${symbol.trim()})`} htmlFor="purchase-paid">
+                <input
+                  id="purchase-paid"
+                  type="number"
+                  step="any"
+                  placeholder="0 for credit"
+                  value={paidAmount}
+                  onChange={(e) => setPaidAmount(e.target.value)}
+                  className={MODAL_INPUT_CLASS}
+                />
+              </InputModalField>
+              <InputModalField label="Purchase Date" htmlFor="purchase-date">
+                <input
+                  id="purchase-date"
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  required
+                  className={MODAL_INPUT_CLASS}
+                />
+              </InputModalField>
+            </div>
+          </>
+        )}
+      </form>
+    </InputModal>
   );
 }

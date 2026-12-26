@@ -741,68 +741,86 @@ export function SuppliersView({ products: propsProducts, userRole, onOpenNewPurc
 
       {/* Record Payment Modal */}
       {paymentModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl flex flex-col gap-4 border border-slate-200">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Record supplier payment</h3>
-              <button onClick={() => setPaymentModalOpen(false)} aria-label="Close modal" className="text-slate-400 hover:text-slate-600 p-1"><CloseIcon className="w-4 h-4" /></button>
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-neutral-950 rounded-3xl max-w-md w-full p-5 sm:p-7 shadow-2xl flex flex-col gap-5 border border-neutral-200 dark:border-neutral-800">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base sm:text-lg font-semibold text-neutral-900 dark:text-neutral-100">
+                  Record supplier payment
+                </h3>
+                <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400 mt-0.5">
+                  Settles supplier payable balance and updates your cash account.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaymentModalOpen(false)}
+                aria-label="Close modal"
+                className="text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200 p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
             </div>
 
-            <form onSubmit={handleRecordPayment} className="flex flex-col gap-3.5">
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-slate-700">Supplier</label>
-                <div className="text-xs font-bold text-slate-900 py-1">{selectedSupplier?.name}</div>
+            <form onSubmit={handleRecordPayment} className="flex flex-col gap-4">
+              <div className="p-3.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900/50">
+                <label className="text-xs font-medium text-neutral-600 dark:text-neutral-400 block">Supplier</label>
+                <div className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 mt-0.5">
+                  {selectedSupplier?.name}
+                </div>
               </div>
 
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-slate-700">Amount ({sym})</label>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  placeholder="4000"
-                  value={paymentAmount}
-                  onChange={(e) => setPaymentAmount(e.target.value)}
-                  className="text-xs px-3 py-2 border border-slate-200 rounded-xl"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-medium text-neutral-900 dark:text-neutral-100">Amount ({sym})</label>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    placeholder="4000"
+                    value={paymentAmount}
+                    onChange={(e) => setPaymentAmount(e.target.value)}
+                    className="h-12 text-sm font-medium px-3.5 border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-neutral-900/15 dark:focus:ring-neutral-100/20"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-medium text-neutral-900 dark:text-neutral-100">Payment Date</label>
+                  <input
+                    type="date"
+                    required
+                    value={paymentDate}
+                    onChange={(e) => setPaymentDate(e.target.value)}
+                    className="h-12 text-sm font-medium px-3.5 border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-neutral-900/15 dark:focus:ring-neutral-100/20"
+                  />
+                </div>
               </div>
 
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-slate-700">Payment Date</label>
-                <input
-                  type="date"
-                  required
-                  value={paymentDate}
-                  onChange={(e) => setPaymentDate(e.target.value)}
-                  className="text-xs px-3 py-2 border border-slate-200 rounded-xl"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-slate-700">Note / Reference</label>
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-medium text-neutral-900 dark:text-neutral-100">Note / Reference</label>
                 <input
                   type="text"
-                  placeholder="e.g. bKash payment TrxID #892817"
+                  placeholder="e.g. Bank IMPS / TrxID reference"
                   value={paymentNote}
                   onChange={(e) => setPaymentNote(e.target.value)}
-                  className="text-xs px-3 py-2 border border-slate-200 rounded-xl"
+                  className="h-12 text-sm font-medium px-3.5 border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-neutral-900/15 dark:focus:ring-neutral-100/20"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-neutral-200 dark:border-neutral-800">
                 <button
                   type="button"
                   onClick={() => setPaymentModalOpen(false)}
-                  className="px-3 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="rounded-xl px-5 h-11 border border-neutral-300 dark:border-neutral-700 bg-transparent hover:bg-neutral-100 dark:hover:bg-neutral-800 text-sm font-medium text-neutral-800 dark:text-neutral-200 transition"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingPayment}
-                  className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold"
+                  className="px-6 h-11 bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-neutral-200 dark:text-neutral-900 text-white rounded-xl text-sm font-medium transition disabled:opacity-50"
                 >
-                  {isSubmittingPayment ? 'Recording...' : 'Post payment'}
+                  {isSubmittingPayment ? 'Recording…' : 'Post payment'}
                 </button>
               </div>
             </form>
@@ -811,99 +829,111 @@ export function SuppliersView({ products: propsProducts, userRole, onOpenNewPurc
       )}
       {/* Add Supplier Modal (PDF Requirement 7) */}
       {addSupplierModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#00432C]/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl p-6 border border-[#CAE4D8] max-w-md w-full shadow-2xl flex flex-col gap-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E5EAE7]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-neutral-950 rounded-3xl p-5 sm:p-7 border border-neutral-200 dark:border-neutral-800 max-w-lg w-full shadow-2xl flex flex-col gap-5">
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-extrabold text-[#025033]">Add New Supplier</h3>
-                <p className="text-xs text-[#3A8067]">
-                  Register vendor for purchasing, fabric batches &amp; running ledger.
+                <h3 className="text-base sm:text-lg font-semibold text-neutral-900 dark:text-neutral-100">
+                  Add New Supplier
+                </h3>
+                <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-0.5">
+                  Register vendor for purchasing, stock batches &amp; running ledger.
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setAddSupplierModalOpen(false)}
-                className="text-[#3A8067] hover:text-[#025033] text-lg font-bold"
+                aria-label="Close modal"
+                className="text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200 p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition"
               >
-                &times;
+                <CloseIcon className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateSupplier} className="flex flex-col gap-3.5">
+            <form onSubmit={handleCreateSupplier} className="flex flex-col gap-4">
               <div>
-                <label className="block text-xs font-bold text-[#025033] mb-1">
-                  Supplier Name <span className="text-red-500">*</span>
+                <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-2">
+                  Supplier Name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Noman Fabrics Ltd / Islampur"
+                  placeholder="e.g. Global Fabrics Ltd"
                   value={newSupName}
                   onChange={(e) => setNewSupName(e.target.value)}
-                  className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3 py-2 text-xs font-semibold text-[#025033] focus:outline-none focus:border-[#025033]"
+                  className="w-full h-12 bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 rounded-xl px-3.5 text-sm font-medium text-neutral-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-neutral-900/15 dark:focus:ring-neutral-100/20"
                   autoFocus
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-[#025033] mb-1">Phone Number</label>
+                  <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-2">
+                    Phone Number
+                  </label>
                   <input
                     type="text"
-                    placeholder="e.g. 01711-XXXXXX"
+                    placeholder="e.g. +1 555-0192"
                     value={newSupPhone}
                     onChange={(e) => setNewSupPhone(e.target.value)}
-                    className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3 py-2 text-xs text-[#025033] focus:outline-none focus:border-[#025033]"
+                    className="w-full h-12 bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 rounded-xl px-3.5 text-sm font-medium text-neutral-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-neutral-900/15 dark:focus:ring-neutral-100/20"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#025033] mb-1">Credit Terms (Days)</label>
+                  <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-2">
+                    Credit Terms (Days)
+                  </label>
                   <input
                     type="number"
                     min="0"
                     placeholder="30"
                     value={newSupTerms}
                     onChange={(e) => setNewSupTerms(e.target.value)}
-                    className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3 py-2 text-xs text-[#025033] focus:outline-none focus:border-[#025033]"
+                    className="w-full h-12 bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 rounded-xl px-3.5 text-sm font-medium text-neutral-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-neutral-900/15 dark:focus:ring-neutral-100/20"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#025033] mb-1">Address / Market Location</label>
+                <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-2">
+                  Address / Market Location
+                </label>
                 <input
                   type="text"
-                  placeholder="e.g. Shop 42, Islampur Market, Dhaka"
+                  placeholder="e.g. Unit 42, Wholesale District"
                   value={newSupAddress}
                   onChange={(e) => setNewSupAddress(e.target.value)}
-                  className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3 py-2 text-xs text-[#025033] focus:outline-none focus:border-[#025033]"
+                  className="w-full h-12 bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 rounded-xl px-3.5 text-sm font-medium text-neutral-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-neutral-900/15 dark:focus:ring-neutral-100/20"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#025033] mb-1">Material Categories</label>
+                <label className="block text-sm font-medium text-neutral-900 dark:text-neutral-100 mb-2">
+                  Material Categories
+                </label>
                 <input
                   type="text"
-                  placeholder="e.g. Silk, Cotton, Buttons &amp; Zippers"
+                  placeholder="e.g. Textiles, Packaging, Components"
                   value={newSupCategory}
                   onChange={(e) => setNewSupCategory(e.target.value)}
-                  className="w-full bg-[#FAFCF9] border border-[#E5EAE7] rounded-xl px-3 py-2 text-xs text-[#025033] focus:outline-none focus:border-[#025033]"
+                  className="w-full h-12 bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 rounded-xl px-3.5 text-sm font-medium text-neutral-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-neutral-900/15 dark:focus:ring-neutral-100/20"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#E5EAE7]">
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-neutral-200 dark:border-neutral-800">
                 <button
                   type="button"
                   onClick={() => setAddSupplierModalOpen(false)}
-                  className="px-4 py-2 border border-[#E5EAE7] rounded-xl text-xs font-bold text-[#3A8067] hover:bg-gray-50"
+                  className="rounded-xl px-5 h-11 border border-neutral-300 dark:border-neutral-700 bg-transparent hover:bg-neutral-100 dark:hover:bg-neutral-800 text-sm font-medium text-neutral-800 dark:text-neutral-200 transition"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingSupplier}
-                  className="px-5 py-2 bg-[#025033] hover:bg-[#05572F] text-white rounded-xl text-xs font-bold transition shadow-sm"
+                  className="px-6 h-11 bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-neutral-200 dark:text-neutral-900 text-white rounded-xl text-sm font-medium transition disabled:opacity-50"
                 >
-                  {isSavingSupplier ? 'Saving...' : 'Add Supplier'}
+                  {isSavingSupplier ? 'Saving…' : 'Add Supplier'}
                 </button>
               </div>
             </form>

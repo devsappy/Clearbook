@@ -166,20 +166,20 @@ export function UniversalConnectorModal({
       aria-modal="true"
       aria-labelledby="universal-modal-title"
     >
-      <div className="bg-card text-card-foreground border border-border rounded-[24px] max-w-lg w-full p-6 shadow-[var(--fy-pop)] flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-start justify-between gap-3 pb-3 border-b border-border/70">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 border border-neutral-200 dark:border-neutral-800 rounded-3xl max-w-xl w-full p-5 sm:p-7 shadow-2xl flex flex-col gap-5 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3.5 min-w-0">
             <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs text-white shrink-0"
-              style={{ backgroundColor: connector.accent || '#062E1F' }}
+              className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center font-bold text-xs text-white shrink-0"
+              style={{ backgroundColor: connector.accent || '#171717' }}
             >
               {connector.badge}
             </div>
             <div className="min-w-0">
-              <h3 id="universal-modal-title" className="text-base font-bold text-foreground truncate">
+              <h3 id="universal-modal-title" className="text-base sm:text-lg font-semibold text-neutral-900 dark:text-neutral-100 truncate">
                 {connector.name}
               </h3>
-              <p className="text-xs text-muted-foreground truncate">
+              <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-400 truncate mt-0.5">
                 {connector.category_label} · {connector.region}
               </p>
             </div>
@@ -187,14 +187,14 @@ export function UniversalConnectorModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-muted-foreground hover:text-foreground p-1.5 rounded-lg fy-focus shrink-0"
+            className="text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200 p-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 shrink-0 transition"
             aria-label="Close modal"
           >
             <CloseIcon className="w-4 h-4" />
           </button>
         </div>
 
-        <p className="text-xs text-muted-foreground leading-relaxed">{connector.tagline}</p>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">{connector.tagline}</p>
 
         {feedback && (
           <div
@@ -230,12 +230,12 @@ export function UniversalConnectorModal({
                 </div>
 
                 {field.type === 'select' ? (
-                  <select
+                    <select
                     id={inputId}
                     name={field.key}
                     value={values[field.key] || field.default || ''}
                     onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                    className="text-xs px-3.5 py-2.5 bg-background text-foreground border border-input rounded-xl fy-focus"
+                    className="w-full h-12 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3.5 text-sm font-medium text-neutral-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-neutral-900/15 dark:focus:ring-neutral-100/20"
                   >
                     {(field.options || []).map((opt) => (
                       <option key={opt} value={opt}>
@@ -254,7 +254,7 @@ export function UniversalConnectorModal({
                       placeholder={hasSavedSecret ? '•••••••• (saved)' : field.placeholder}
                       value={values[field.key] ?? ''}
                       onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                      className="w-full text-xs px-3.5 py-2.5 bg-background text-foreground border border-input rounded-xl font-mono fy-focus pr-16"
+                      className="w-full h-12 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3.5 pr-16 text-sm font-mono text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-900/15 dark:focus:ring-neutral-100/20"
                     />
                     {field.type === 'password' && (
                       <button
@@ -352,18 +352,18 @@ export function UniversalConnectorModal({
               )}
             </div>
 
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="flex items-center gap-3 ml-auto">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3.5 py-2 border border-border rounded-xl text-xs font-semibold text-foreground hover:bg-muted fy-focus"
+                className="rounded-xl px-5 h-11 border border-neutral-300 dark:border-neutral-700 bg-transparent hover:bg-neutral-100 dark:hover:bg-neutral-800 text-sm font-medium text-neutral-800 dark:text-neutral-200 transition"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSaving}
-                className="px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl text-xs font-semibold shadow-sm fy-focus disabled:opacity-50"
+                className="bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-neutral-200 dark:text-neutral-900 text-white rounded-xl px-6 h-11 text-sm font-medium transition disabled:opacity-50"
               >
                 {isSaving ? 'Saving…' : isConnected ? 'Save changes' : 'Save & connect'}
               </button>
