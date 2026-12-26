@@ -5,9 +5,57 @@ import { api, apiSettings, formatTaka, getApiBaseUrl } from '@/lib/api';
 import { SUPPORTED_CURRENCIES, useCurrency } from '@/lib/currencyContext';
 import { FERNLY_ACCENTS, useAppTheme } from '@/lib/themeContext';
 import { useEscapeKey } from '@/lib/useEscapeKey';
-import { MerchantSettingsResponse, CashAccountItem } from '@/types';
+import {
+  BillingPlansResponse,
+  CashAccountItem,
+  MerchantSettingsResponse,
+} from '@/types';
 import { CheckIcon, CloseIcon } from './icons';
-import { Check, Moon, Sun } from 'lucide-react';
+import { Check, CreditCard, Moon, Receipt, ShieldCheck, Sun } from 'lucide-react';
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (event: string, handler: (resp: { error?: { description?: string } }) => void) => void;
+}
+
+interface RazorpayWindow extends Window {
+  Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
+}
+
+function loadRazorpayScript(): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  const w = window as RazorpayWindow;
+  if (w.Razorpay) return Promise.resolve(true);
+
+  const existing = document.querySelector<HTMLScriptElement>('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+  if (existing) {
+    return new Promise((resolve) => {
+      existing.addEventListener('load', () => resolve(Boolean((window as RazorpayWindow).Razorpay)), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+    });
+  }
+
+  return new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(Boolean((window as RazorpayWindow).Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
+function formatBillingAmount(minorUnits: number, currencyCode: string): string {
+  const code = (currencyCode || 'USD').toUpperCase();
+  const sym = code === 'INR' ? '₹' : code === 'BDT' ? '৳' : '$';
+  const major = (minorUnits || 0) / 100;
+  const decimals = Number.isInteger(major) ? 0 : 2;
+  const formatted = major.toLocaleString(code === 'INR' ? 'en-IN' : 'en-US', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+  return `${sym}${formatted}`;
+}
 
 interface SettingsViewProps {
   merchant?: { id: number; name: string } | null;
@@ -30,6 +78,26 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
     if (sec === 'billing' || sec === 'appearance' || sec === 'tax' || sec === 'fiscal' || sec === 'export' || sec === 'profile') {
       setActiveTab(sec);
     }
+    const pendingPlanRaw = sessionStorage.getItem('clearbook_pending_plan');
+    if (pendingPlanRaw) {
+      try {
+        const parsed = JSON.parse(pendingPlanRaw) as { plan?: string; period?: string; level?: number };
+        if (parsed.plan && ['basic', 'pro', 'max', 'business'].includes(parsed.plan)) {
+          setSelectedPlanId(parsed.plan);
+        }
+        if (parsed.period === 'yearly' || parsed.period === 'monthly') {
+          setBillingInterval(parsed.period);
+        }
+        if (typeof parsed.level === 'number' && parsed.level >= 0 && parsed.plan) {
+          setTierByPlan((prev) => ({ ...prev, [parsed.plan!]: parsed.level! }));
+        }
+        setActiveTab('billing');
+        setUpgradeModalOpen(true);
+      } catch {
+        // Ignore malformed storage
+      }
+      sessionStorage.removeItem('clearbook_pending_plan');
+    }
     if (pendingSec) {
       const t = setTimeout(() => sessionStorage.removeItem('nirvul_pending_section'), 1500);
       return () => clearTimeout(t);
@@ -42,6 +110,15 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
   const [saveSuccess, setSaveSuccess] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [billingNotice, setBillingNotice] = useState<string | null>(null);
+  const [billingData, setBillingData] = useState<BillingPlansResponse | null>(null);
+  const [billingLoading, setBillingLoading] = useState(false);
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
+  const [invoicesModalOpen, setInvoicesModalOpen] = useState(false);
+  const [selectedPlanId, setSelectedPlanId] = useState<string>('pro');
+  const [billingInterval, setBillingInterval] = useState<'monthly' | 'yearly'>('monthly');
+  const [checkoutCurrency, setCheckoutCurrency] = useState<'INR' | 'USD'>('INR');
+  const [tierByPlan, setTierByPlan] = useState<Record<string, number>>({ max: 1, business: 2 });
+  const [payingRazorpay, setPayingRazorpay] = useState(false);
 
   // Editable Form States
   const [businessName, setBusinessName] = useState('');
@@ -73,10 +150,15 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
   const [newCashOpening, setNewCashOpening] = useState('');
   const [isAddingCash, setIsAddingCash] = useState(false);
 
-  useEscapeKey(cashModalOpen || (confirmDeleteOpen && !isClosingAccount), () => {
-    if (cashModalOpen) setCashModalOpen(false);
-    else if (confirmDeleteOpen && !isClosingAccount) setConfirmDeleteOpen(false);
-  });
+  useEscapeKey(
+    cashModalOpen || upgradeModalOpen || invoicesModalOpen || (confirmDeleteOpen && !isClosingAccount),
+    () => {
+      if (upgradeModalOpen && !payingRazorpay) setUpgradeModalOpen(false);
+      else if (invoicesModalOpen) setInvoicesModalOpen(false);
+      else if (cashModalOpen) setCashModalOpen(false);
+      else if (confirmDeleteOpen && !isClosingAccount) setConfirmDeleteOpen(false);
+    }
+  );
 
   // Account Password Change State
   const [curPassword, setCurPassword] = useState('');
@@ -153,6 +235,121 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const loadBillingPlans = React.useCallback(async () => {
+    if (!isOwner) return;
+    try {
+      setBillingLoading(true);
+      const res = await api.get<BillingPlansResponse>('/api/billing/plans');
+      setBillingData(res);
+      if (res.default_checkout_currency === 'USD' || res.default_checkout_currency === 'INR') {
+        setCheckoutCurrency((prev) => prev || res.default_checkout_currency);
+      }
+    } catch {
+      // Non-owner or unavailable billing catalog
+    } finally {
+      setBillingLoading(false);
+    }
+  }, [isOwner]);
+
+  useEffect(() => {
+    if (activeTab === 'billing' || upgradeModalOpen || invoicesModalOpen) {
+      loadBillingPlans();
+    }
+  }, [activeTab, upgradeModalOpen, invoicesModalOpen, loadBillingPlans]);
+
+  const handlePayWithRazorpay = async () => {
+    if (!isOwner || payingRazorpay) return;
+    setBillingNotice(null);
+    setPayingRazorpay(true);
+    try {
+      const tierIdx = tierByPlan[selectedPlanId] ?? 0;
+      const orderRes = await api.post<{
+        ok: boolean;
+        key_id: string;
+        order_id: string;
+        invoice_id: number;
+        amount_minor: number;
+        currency: string;
+        plan_name: string;
+        description: string;
+        merchant_name: string;
+        prefill?: { name?: string; email?: string; contact?: string };
+      }>('/api/billing/razorpay/create-order', {
+        plan_id: selectedPlanId,
+        billing_interval: billingInterval,
+        tier_index: tierIdx,
+        currency: checkoutCurrency,
+      });
+
+      const scriptOk = await loadRazorpayScript();
+      const RazorpayCtor = (window as RazorpayWindow).Razorpay;
+      if (!scriptOk || !RazorpayCtor) {
+        setPayingRazorpay(false);
+        setBillingNotice('Could not load Razorpay Checkout script. Check your internet connection or ad-blocker and try again.');
+        return;
+      }
+
+      const rzp = new RazorpayCtor({
+        key: orderRes.key_id,
+        amount: orderRes.amount_minor,
+        currency: orderRes.currency,
+        name: 'Clearbook',
+        description: orderRes.description,
+        order_id: orderRes.order_id,
+        prefill: orderRes.prefill || {},
+        notes: {
+          invoice_id: String(orderRes.invoice_id),
+          plan: selectedPlanId,
+        },
+        theme: {
+          color: '#05572F',
+        },
+        modal: {
+          ondismiss: () => {
+            setPayingRazorpay(false);
+          },
+        },
+        handler: async (response: {
+          razorpay_order_id?: string;
+          razorpay_payment_id?: string;
+          razorpay_signature?: string;
+        }) => {
+          try {
+            const verifyRes = await api.post<{ ok?: boolean; message?: string }>('/api/billing/razorpay/verify', {
+              razorpay_order_id: response.razorpay_order_id || orderRes.order_id,
+              razorpay_payment_id: response.razorpay_payment_id || '',
+              razorpay_signature: response.razorpay_signature || '',
+              invoice_id: orderRes.invoice_id,
+            });
+            setUpgradeModalOpen(false);
+            setBillingNotice(null);
+            await Promise.all([loadData(), loadBillingPlans()]);
+            onRefresh?.();
+            if (showToast) {
+              showToast(verifyRes?.message || `Upgraded to Clearbook ${orderRes.plan_name}!`, 'success');
+            }
+          } catch (verifyErr: unknown) {
+            setBillingNotice(
+              verifyErr instanceof Error ? verifyErr.message : 'Payment verification failed. Contact support if charged.'
+            );
+          } finally {
+            setPayingRazorpay(false);
+          }
+        },
+      });
+
+      rzp.on('payment.failed', (failEvent) => {
+        setPayingRazorpay(false);
+        setBillingNotice(failEvent?.error?.description || 'Razorpay payment failed. Please try again.');
+      });
+
+      rzp.open();
+    } catch (err: unknown) {
+      setPayingRazorpay(false);
+      setBillingNotice(err instanceof Error ? err.message : 'Failed to initialize Razorpay checkout.');
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -844,14 +1041,26 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
           {/* Tab 4: Subscription & Billing */}
           {activeTab === 'billing' && (
             <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col gap-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                 <div className="flex flex-col">
                   <span className="text-sm font-bold text-slate-900">Subscription &amp; billing</span>
-                  <span className="text-xs text-slate-500">Plan details and billing method</span>
+                  <span className="text-xs text-slate-500">Plan details, Razorpay checkout, and invoice history</span>
                 </div>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F7EF] text-[#025033] border border-[#CAE4D8]">
-                  Active
-                </span>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border inline-flex items-center gap-1 ${
+                      billingData?.razorpay_configured
+                        ? 'bg-[#E6F7EF] text-[#025033] border-[#CAE4D8]'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3 h-3" />
+                    {billingData?.razorpay_configured ? 'Razorpay Ready' : 'Razorpay Setup Pending'}
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E6F7EF] text-[#025033] border border-[#CAE4D8]">
+                    Active
+                  </span>
+                </div>
               </div>
 
               {(() => {
@@ -861,6 +1070,15 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                   : 'No payment method on file';
                 const rawMethod = settings?.subscription?.payment_method;
                 const paymentMethodDisplay = rawMethod || defaultPaymentMethod;
+                const subCur = settings?.subscription?.currency;
+                const formattedSubPrice =
+                  settings?.subscription?.price_taka_month !== undefined
+                    ? `${
+                        subCur
+                          ? formatBillingAmount((settings.subscription.price_taka_month || 0) * 100, subCur)
+                          : formatTaka((settings.subscription.price_taka_month || 0) * 100)
+                      } / month`
+                    : '—';
 
                 const ordersLimit = settings?.subscription?.orders_limit;
                 const ordersUsed = settings?.subscription?.orders_used ?? 0;
@@ -877,11 +1095,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                       </div>
                       <div className="flex justify-between py-1 border-b border-slate-100">
                         <span className="text-slate-500">Price:</span>
-                        <span className="font-bold font-mono tabular-nums text-slate-900">
-                          {settings?.subscription?.price_taka_month !== undefined
-                            ? `${formatTaka((settings.subscription.price_taka_month || 0) * 100)} / month`
-                            : '—'}
-                        </span>
+                        <span className="font-bold font-mono tabular-nums text-slate-900">{formattedSubPrice}</span>
                       </div>
                       <div className="flex justify-between py-1 border-b border-slate-100">
                         <span className="text-slate-500">Next charge:</span>
@@ -912,32 +1126,31 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                 );
               })()}
 
-              <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() =>
-                    setBillingNotice(
-                      `Current plan: ${settings?.subscription?.plan_label || 'Active Store Plan'} (${settings?.subscription?.price_taka_month !== undefined ? `${formatTaka((settings.subscription.price_taka_month || 0) * 100)} / mo` : 'custom pricing'}). Next billing date: ${settings?.subscription?.next_charge_date || 'scheduled monthly'}. Contact support@clearbook.app for PDF invoices.`
-                    )
-                  }
-                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  onClick={() => setInvoicesModalOpen(true)}
+                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
                 >
-                  Invoices
+                  <Receipt className="w-3.5 h-3.5" />
+                  <span>Invoices ({billingData?.invoices?.length ?? 0})</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setBillingNotice(
-                      `To upgrade or change your subscription tier from ${settings?.subscription?.plan_label || 'your current plan'}, contact your account manager or email billing@clearbook.app with your merchant ID (#${merchant?.id || '—'}).`
-                    )
-                  }
-                  className="px-3.5 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Change plan
-                </button>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBillingNotice(null);
+                      setUpgradeModalOpen(true);
+                    }}
+                    className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>Upgrade with Razorpay</span>
+                  </button>
+                )}
               </div>
               {billingNotice && (
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 flex items-start justify-between gap-3">
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-slate-700 flex items-start justify-between gap-3">
                   <span className="leading-relaxed">{billingNotice}</span>
                   <button
                     type="button"
@@ -1184,6 +1397,268 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                 {isClosingAccount ? 'Closing...' : 'Yes, Permanently Close'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Razorpay Upgrade Plan Modal */}
+      {upgradeModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !payingRazorpay && setUpgradeModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="razorpay-upgrade-title"
+        >
+          <div
+            className="bg-card text-card-foreground border border-border rounded-[24px] max-w-3xl w-full p-6 shadow-[var(--fy-pop)] flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-border/70">
+              <div>
+                <h3 id="razorpay-upgrade-title" className="text-base font-bold text-foreground">
+                  Upgrade Clearbook Plan via Razorpay
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Instant activation via UPI, debit/credit cards, netbanking, and wallets.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={payingRazorpay}
+                onClick={() => setUpgradeModalOpen(false)}
+                aria-label="Close upgrade modal"
+                className="text-muted-foreground hover:text-foreground p-1.5 rounded-lg fy-focus"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Billing interval + Currency controls */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex rounded-xl bg-muted p-1 border border-border/60">
+                {(['monthly', 'yearly'] as const).map((interval) => (
+                  <button
+                    key={interval}
+                    type="button"
+                    onClick={() => setBillingInterval(interval)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      billingInterval === interval
+                        ? 'bg-card text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {interval === 'yearly' ? 'Yearly (Save up to 60%)' : 'Monthly'}
+                  </button>
+                ))}
+              </div>
+
+              <div className="inline-flex rounded-xl bg-muted p-1 border border-border/60">
+                {(['INR', 'USD'] as const).map((cur) => (
+                  <button
+                    key={cur}
+                    type="button"
+                    onClick={() => setCheckoutCurrency(cur)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      checkoutCurrency === cur
+                        ? 'bg-card text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {cur === 'INR' ? 'INR (₹ · UPI / Card)' : 'USD ($ · Intl Card)'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {billingLoading && !billingData ? (
+              <div className="py-10 text-center text-xs text-muted-foreground">Loading Clearbook plan catalog…</div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(billingData?.plans || []).map((plan) => {
+                  const isSelected = selectedPlanId === plan.id;
+                  const tIdx = Math.max(0, Math.min(plan.tiers.length - 1, tierByPlan[plan.id] ?? 0));
+                  const activeTier = plan.tiers[tIdx];
+                  const rate = checkoutCurrency === 'INR' ? billingData?.usd_to_inr_rate || 85 : 1;
+                  const monthlyUsd = billingInterval === 'yearly' ? activeTier.yearly_monthly_usd : activeTier.monthly_usd;
+                  const totalUsd = monthlyUsd * (billingInterval === 'yearly' ? 12 : 1);
+                  const totalMinor = Math.max(100, Math.round(totalUsd * rate * 100));
+
+                  return (
+                    <div
+                      key={plan.id}
+                      onClick={() => setSelectedPlanId(plan.id)}
+                      className={`cursor-pointer rounded-2xl border p-4 transition flex flex-col justify-between gap-3 ${
+                        isSelected
+                          ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                          : 'border-border bg-background/50 hover:border-foreground/30'
+                      }`}
+                    >
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-foreground">{plan.name}</span>
+                          {plan.popular && (
+                            <span className="rounded-full bg-[var(--fy-soft)] text-[var(--fy-text)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+                              Popular
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground leading-snug">{plan.tagline}</p>
+
+                        {plan.tiers.length > 1 ? (
+                          <div onClick={(e) => e.stopPropagation()} className="mt-1">
+                            <select
+                              aria-label={`${plan.name} monthly volume`}
+                              value={tIdx}
+                              onChange={(e) => {
+                                setSelectedPlanId(plan.id);
+                                setTierByPlan((prev) => ({ ...prev, [plan.id]: Number(e.target.value) }));
+                              }}
+                              className="w-full text-xs px-2.5 py-1.5 rounded-xl border border-input bg-card text-foreground"
+                            >
+                              {plan.tiers.map((t, i) => (
+                                <option key={t.label} value={i}>
+                                  {t.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] font-semibold text-foreground/80">{activeTier.label}</span>
+                        )}
+                      </div>
+
+                      <div className="pt-2 border-t border-border/60 flex items-baseline justify-between gap-2">
+                        <div>
+                          <span className="text-lg font-bold font-mono tabular-nums text-foreground">
+                            {formatBillingAmount(totalMinor, checkoutCurrency)}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground ml-1">
+                            / {billingInterval === 'yearly' ? 'year' : 'month'}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-muted-foreground font-mono">
+                          (${monthlyUsd}/mo)
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {billingNotice && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs font-medium text-rose-600 dark:text-rose-300">
+                {billingNotice}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border/70">
+              <span className="text-[11px] text-muted-foreground">
+                {billingData?.razorpay_configured
+                  ? 'Secured by Razorpay HMAC-SHA256 verification.'
+                  : 'Server keys missing: add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Vercel.'}
+              </span>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  disabled={payingRazorpay}
+                  onClick={() => setUpgradeModalOpen(false)}
+                  className="px-3.5 py-2 border border-border rounded-xl text-xs font-semibold text-foreground hover:bg-muted"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={payingRazorpay || !billingData}
+                  onClick={handlePayWithRazorpay}
+                  className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>{payingRazorpay ? 'Opening Razorpay…' : 'Pay with Razorpay'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Billing Invoices Modal */}
+      {invoicesModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setInvoicesModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="billing-invoices-title"
+        >
+          <div
+            className="bg-card text-card-foreground border border-border rounded-[24px] max-w-2xl w-full p-6 shadow-[var(--fy-pop)] flex flex-col gap-4 max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-border/70">
+              <div>
+                <h3 id="billing-invoices-title" className="text-base font-bold text-foreground">
+                  Billing Invoices
+                </h3>
+                <p className="text-xs text-muted-foreground">Subscription payments &amp; Razorpay receipts</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInvoicesModalOpen(false)}
+                aria-label="Close invoices modal"
+                className="text-muted-foreground hover:text-foreground p-1.5 rounded-lg fy-focus"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!billingData?.invoices?.length ? (
+              <div className="py-8 text-center text-xs text-muted-foreground">
+                No billing invoices recorded for this workspace yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-border rounded-xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/70 text-[11px] uppercase text-muted-foreground font-bold border-b border-border">
+                    <tr>
+                      <th className="py-2.5 px-3">Invoice</th>
+                      <th className="py-2.5 px-3">Plan</th>
+                      <th className="py-2.5 px-3">Amount</th>
+                      <th className="py-2.5 px-3">Payment Details</th>
+                      <th className="py-2.5 px-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {billingData.invoices.map((inv) => (
+                      <tr key={inv.id} className="hover:bg-muted/40">
+                        <td className="py-2.5 px-3 font-mono font-semibold text-foreground">#{inv.id}</td>
+                        <td className="py-2.5 px-3 capitalize text-foreground">{inv.plan_id}</td>
+                        <td className="py-2.5 px-3 font-mono font-semibold tabular-nums text-foreground">
+                          {formatBillingAmount(inv.amount_minor, inv.currency)}
+                        </td>
+                        <td className="py-2.5 px-3 text-muted-foreground max-w-[220px] truncate" title={inv.payment_details}>
+                          {inv.payment_details || inv.billing_period}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full capitalize ${
+                              inv.status === 'paid'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : inv.status === 'failed'
+                                ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
+                            {inv.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

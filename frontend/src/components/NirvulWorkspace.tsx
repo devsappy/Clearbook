@@ -246,10 +246,14 @@ export function NirvulWorkspace() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const pendingTab = sessionStorage.getItem('nirvul_pending_tab');
+      const pendingPlan = sessionStorage.getItem('clearbook_pending_plan');
       const params = new URLSearchParams(window.location.search);
-      const tabParam = pendingTab || params.get('tab');
+      const tabParam = pendingTab || params.get('tab') || (pendingPlan ? 'settings' : null);
       if (tabParam) {
         setCurrentTab(tabParam);
+      }
+      if (pendingPlan && !sessionStorage.getItem('nirvul_pending_section')) {
+        sessionStorage.setItem('nirvul_pending_section', 'billing');
       }
       try {
         if (localStorage.getItem('clearbook_sidebar_collapsed') === 'true') {

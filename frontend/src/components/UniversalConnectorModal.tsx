@@ -300,8 +300,9 @@ export function UniversalConnectorModal({
               <code className="text-[11px] font-mono text-muted-foreground break-all">{fullWebhookUrl}</code>
               <span className="text-[11px] text-muted-foreground">
                 Verified via <code className="font-mono">X-Webhook-Secret</code>,{' '}
-                <code className="font-mono">X-Hmac-Sha256</code>, or{' '}
-                <code className="font-mono">Stripe-Signature</code>.
+                <code className="font-mono">X-Hmac-Sha256</code>,{' '}
+                <code className="font-mono">Stripe-Signature</code>, or{' '}
+                <code className="font-mono">X-Razorpay-Signature</code>.
               </span>
             </div>
           )}

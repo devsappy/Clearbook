@@ -50,6 +50,7 @@ from app.api.suppliers import router as suppliers_router
 from app.api.team import router as team_router
 from app.api.whatsapp import router as whatsapp_router
 from app.api.assistant import router as assistant_router
+from app.api.billing import router as billing_router
 from app.api.auth import get_current_user
 from app.lib.scheduler import start_scheduler, stop_scheduler
 
@@ -199,6 +200,7 @@ app.include_router(suppliers_router)
 app.include_router(team_router)
 app.include_router(whatsapp_router)
 app.include_router(assistant_router)
+app.include_router(billing_router)
 
 @app.get("/api/dashboard/pnl")
 def dashboard_pnl(

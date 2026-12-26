@@ -306,7 +306,18 @@ export interface DashboardData {
 }
 
 // --- Multi-Store & Navigation Shell Types ---
-export type PlanTier = 'trial' | 'starter' | 'growth' | 'scale';
+export type PlanTier =
+  | 'trial'
+  | 'starter'
+  | 'growth'
+  | 'scale'
+  | 'free'
+  | 'basic'
+  | 'pro'
+  | 'max'
+  | 'business'
+  | 'plus'
+  | string;
 
 export interface StoreTenant {
   id: number;
@@ -666,6 +677,8 @@ export interface SubscriptionBillingData {
   plan_label: string;
   stores_count: number;
   price_taka_month: number;
+  currency?: string;
+  billing_interval?: string;
   next_charge_date: string;
   payment_method: string;
   orders_used: number;
@@ -1032,6 +1045,53 @@ export interface ProductPerformanceResponse {
   rows: SkuEconomicsRow[];
   summary_totals: ProductPerformanceSummaryTotals;
   footnote_reconciliation: AccountingFootnoteData;
+}
+
+// --- Subscription Plans & Razorpay Checkout Types ---
+export interface BillingPlanTier {
+  label: string;
+  order_limit: number;
+  courier_limit: number;
+  user_limit: number;
+  monthly_usd: number;
+  yearly_monthly_usd: number;
+}
+
+export interface BillingPlanCatalogItem {
+  id: string;
+  name: string;
+  tagline: string;
+  popular: boolean;
+  tiers: BillingPlanTier[];
+  features: string[];
+}
+
+export interface BillingInvoiceItem {
+  id: number;
+  plan_id: string;
+  amount_minor: number;
+  currency: string;
+  billing_period: string;
+  status: 'paid' | 'failed' | 'pending' | 'cancelled' | string;
+  payment_method: string;
+  payment_details: string;
+  paid_at?: string | null;
+  created_at: string;
+}
+
+export interface BillingPlansResponse {
+  razorpay_configured: boolean;
+  razorpay_key_id: string | null;
+  usd_to_inr_rate: number;
+  default_checkout_currency: 'INR' | 'USD';
+  current_plan: {
+    id: string;
+    label: string;
+    order_limit: number;
+    billing_interval: string;
+  };
+  plans: BillingPlanCatalogItem[];
+  invoices: BillingInvoiceItem[];
 }
 
 

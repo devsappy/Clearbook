@@ -68,11 +68,35 @@ export function NirvulAuthScreen({
       const nextUrl = cleanQuery ? `${window.location.pathname}?${cleanQuery}` : window.location.pathname;
       window.history.replaceState(null, '', nextUrl);
     }
+    const qPlan = (params.get('plan') || '').toLowerCase();
+    const qPeriod = (params.get('period') || 'monthly').toLowerCase() === 'yearly' ? 'yearly' : 'monthly';
+    const qLevel = Math.max(0, (parseInt(params.get('level') || '1', 10) || 1) - 1);
     const storedPlan = sessionStorage.getItem('nirvul_selected_plan');
-    if (params.get('plan') === 'plus' || storedPlan === 'plus') {
+    const resolvedPlan = qPlan || (storedPlan || '').toLowerCase();
+    if (resolvedPlan && ['plus', 'basic', 'pro', 'max', 'business'].includes(resolvedPlan)) {
       setMode('register');
-      setSelectedPlan('plus');
-      setNotice('Clearbook Plus selected ($6.4/mo). Create your store account below to get started.');
+      setSelectedPlan(resolvedPlan);
+      const labelMap: Record<string, string> = {
+        plus: 'Pro',
+        basic: 'Basic',
+        pro: 'Pro',
+        max: 'Max',
+        business: 'Business',
+      };
+      sessionStorage.setItem(
+        'clearbook_pending_plan',
+        JSON.stringify({
+          plan: resolvedPlan === 'plus' ? 'pro' : resolvedPlan,
+          period: qPeriod,
+          level: qLevel,
+        })
+      );
+      setNotice(
+        `Clearbook ${labelMap[resolvedPlan] || resolvedPlan} (${qPeriod}) selected. Sign up or sign in to complete Razorpay checkout.`
+      );
+    } else if (qPlan === 'free' || qPlan === 'enterprise') {
+      setMode('register');
+      setSelectedPlan(qPlan);
     }
     if (storedPlan) {
       const t = setTimeout(() => sessionStorage.removeItem('nirvul_selected_plan'), 1500);

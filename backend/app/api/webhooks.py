@@ -67,7 +67,7 @@ def _enforce_replay_window(request: Request) -> None:
 
 
 def _extract_delivery_id(request: Request) -> Optional[str]:
-    for hdr in ("x-shopify-webhook-id", "x-wc-webhook-delivery-id", "x-webhook-id"):
+    for hdr in ("x-shopify-webhook-id", "x-wc-webhook-delivery-id", "x-razorpay-event-id", "x-webhook-id"):
         val = request.headers.get(hdr)
         if val and val.strip():
             return f"{hdr}:{val.strip()[:120]}"
@@ -658,11 +658,14 @@ async def universal_provider_webhook(provider: str, request: Request, merchant_i
 
     if secret and not authed_key:
         stripe_sig = request.headers.get("stripe-signature")
+        razorpay_sig = request.headers.get("x-razorpay-signature")
         hdr_sig = request.headers.get("x-hmac-sha256") or request.headers.get("x-hub-signature-256")
         hdr_secret = request.headers.get("x-webhook-secret") or request.headers.get("x-store-secret")
         ok = False
         if stripe_sig:
             ok = _verify_stripe_header(secret, raw_body, stripe_sig)
+        elif razorpay_sig:
+            ok = _verify_hmac_hex(secret, raw_body, razorpay_sig)
         elif hdr_sig:
             ok = _verify_hmac_b64(secret, raw_body, hdr_sig) or _verify_hmac_hex(secret, raw_body, hdr_sig)
         elif hdr_secret:
@@ -741,3 +744,83 @@ async def universal_provider_webhook(provider: str, request: Request, merchant_i
     evt = str(body.get("type") or body.get("event") or "webhook.received")
     event_bus.broadcast("integration_webhook", {"provider": spec["key"], "event": evt}, merchant_id)
     return {"ok": True, "provider": spec["key"], "category": cat, "event": evt, "received": True}
+
+
+@router.post("/razorpay")
+async def razorpay_billing_webhook(request: Request):
+    """
+    Receives Razorpay subscription/payment webhooks (verified via X-Razorpay-Signature)
+    and idempotently reconciles Clearbook plan upgrade invoices.
+    """
+    webhook_secret = (os.getenv("RAZORPAY_WEBHOOK_SECRET") or "").strip()
+    if not webhook_secret:
+        raise HTTPException(status_code=503, detail="RAZORPAY_WEBHOOK_SECRET is not configured.")
+
+    raw_body = await request.body()
+    sig = request.headers.get("x-razorpay-signature")
+    if not _verify_hmac_hex(webhook_secret, raw_body, sig):
+        raise HTTPException(status_code=401, detail="Invalid Razorpay webhook signature.")
+
+    try:
+        body = json.loads(raw_body.decode("utf-8") or "{}")
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON webhook body.")
+
+    evt = str(body.get("event") or "")
+    pay_entity = (((body.get("payload") or {}).get("payment") or {}).get("entity") or {})
+    ord_entity = (((body.get("payload") or {}).get("order") or {}).get("entity") or {})
+    notes = pay_entity.get("notes") or ord_entity.get("notes") or {}
+
+    rzp_order_id = str(pay_entity.get("order_id") or ord_entity.get("id") or "").strip()
+    rzp_payment_id = str(pay_entity.get("id") or "").strip()
+    merchant_id_raw = notes.get("merchant_id")
+    invoice_id_raw = notes.get("invoice_id")
+    merchant_id = int(merchant_id_raw) if str(merchant_id_raw or "").isdigit() else None
+
+    if _is_duplicate_delivery("razorpay_billing", request, merchant_id):
+        return {"ok": True, "duplicate": True, "event": evt}
+
+    if not rzp_order_id and not invoice_id_raw:
+        return {"ok": True, "ignored": True, "event": evt}
+
+    invoice = None
+    if str(invoice_id_raw or "").isdigit():
+        invoice = one("SELECT * FROM billing_invoices WHERE id = ?", int(invoice_id_raw))
+    if not invoice and rzp_order_id:
+        from app.db.session import all as db_all
+        candidates = db_all("SELECT * FROM billing_invoices ORDER BY id DESC LIMIT 100")
+        for row in candidates:
+            if rzp_order_id in str(row.get("payment_details") or ""):
+                invoice = row
+                break
+
+    if not invoice:
+        return {"ok": True, "ignored": True, "reason": "invoice_not_found", "event": evt}
+
+    target_mid = int(invoice["merchant_id"])
+    if evt in ("payment.captured", "order.paid"):
+        from app.api.billing import activate_razorpay_invoice_sync
+        method = str(pay_entity.get("method") or "card").upper()
+        activated = activate_razorpay_invoice_sync(
+            target_mid,
+            invoice,
+            rzp_order_id or "order_webhook",
+            rzp_payment_id or "pay_webhook",
+            method_label=f"Razorpay · {method}",
+            actor="razorpay:webhook",
+            billing_interval=notes.get("billing_interval"),
+            order_limit=int(notes["order_limit"]) if str(notes.get("order_limit") or "").isdigit() else None,
+        )
+        return {"ok": True, "event": evt, **activated}
+
+    if evt == "payment.failed" and invoice.get("status") != "paid":
+        from app.db.session import update
+        reason = str(pay_entity.get("error_description") or pay_entity.get("error_reason") or "Payment failed")[:140]
+        update("billing_invoices", int(invoice["id"]), {
+            "status": "failed",
+            "payment_details": f"Razorpay failed · {reason}",
+            "last_attempt_at": now_iso(),
+        })
+        return {"ok": True, "event": evt, "status": "failed"}
+
+    return {"ok": True, "event": evt, "received": True}
