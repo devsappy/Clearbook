@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActionAlerts, Order, User } from '@/types';
 import { useCurrency, SUPPORTED_CURRENCIES } from '@/lib/currencyContext';
 import { useAppTheme } from '@/lib/themeContext';
+import DepotOrderButton from './ui/depot-order-button';
 import {
   AlertTriangle,
   Bell,
@@ -314,14 +315,18 @@ export function Header({
           <span>Expense</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenPurchaseModal}
-          className="fy-focus hidden 2xl:inline-flex items-center gap-1.5 rounded-[12px] bg-card border border-border hover:bg-accent px-3.5 h-10 text-[12.5px] font-semibold text-foreground transition-colors"
-        >
-          <Plus className="w-3.5 h-3.5 text-foreground" aria-hidden="true" />
-          <span>Purchase</span>
-        </button>
+        <DepotOrderButton
+          compact
+          label="Purchase"
+          doneLabel="Ready"
+          doneMessage="Opening new purchase form."
+          vanMark="BUY"
+          speedScale={2.2}
+          autoResetMs={900}
+          icon={<Plus className="w-3.5 h-3.5" aria-hidden="true" />}
+          onComplete={onOpenPurchaseModal}
+          className="hidden 2xl:block"
+        />
 
         {/* Exceptions Quick Pill if active */}
         {exceptionsCount > 0 && (

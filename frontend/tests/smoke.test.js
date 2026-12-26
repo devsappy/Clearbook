@@ -31,6 +31,7 @@ const requiredFiles = [
   'src/components/ui/cited-answer-chat-input.tsx',
   'src/components/ui/skiper39.tsx',
   'src/components/ui/squishy-pricing.tsx',
+  'src/components/ui/depot-order-button.tsx',
   'src/sections/pricing/App.jsx',
   'src/sections/pricing/style.css',
   'src/sections/header-navigation/App.jsx',
