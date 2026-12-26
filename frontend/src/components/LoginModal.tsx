@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
-import { BoltIcon } from './icons';
 import { api } from '@/lib/api';
 import { User } from '@/types';
 import { ErrorCard } from './ui/toast';
+import { ClearbookLogo } from './ClearbookLogo';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -47,8 +47,8 @@ export function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) {
       <div className="bg-[#FFFFFF] border border-[#E5EAE7] rounded-3xl w-full max-w-md shadow-2xl p-6 flex flex-col gap-5">
         {/* Header */}
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#025033] text-[#CAE4D8] flex items-center justify-center font-bold text-base shadow-sm border border-[#00432C]">
-            <BoltIcon className="w-5 h-5 fill-current" />
+          <div className="w-10 h-10 rounded-2xl bg-[#f4f4f4] text-[#18181B] flex items-center justify-center shadow-sm border border-[#e1e2e3]">
+            <ClearbookLogo className="w-6 h-6" />
           </div>
           <div className="flex flex-col">
             <h2 className="text-base font-bold text-[#025033] leading-tight">Clearbook</h2>

@@ -4,12 +4,13 @@
 import * as React from "react";
 import { useMemo, useState } from "react";
 import { SiApple } from "@icons-pack/react-simple-icons";
-import { Command, Eye, EyeClosed } from "lucide-react";
+import { Eye, EyeClosed } from "lucide-react";
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { Separator as SeparatorPrimitive } from "@base-ui/react/separator";
 import { Input as InputPrimitive } from "@base-ui/react/input";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
+import { ClearbookLogo } from "@/components/ClearbookLogo";
 
 export const DEFAULT_LOGIN_BACKGROUND =
   "https://cdn.21st.dev/assets/mirror/68/68d24504d3c160c3868a6b394c374bb41ca824619c63e89ef54ef0ae06de347c.png";
@@ -558,7 +559,7 @@ export function LoginForm({
         <form onSubmit={onSignInSubmit ?? ((e) => e.preventDefault())}>
           <FieldGroup>
             <div className="flex flex-col items-center gap-1 text-center">
-              <Command className="mb-3 size-6 text-foreground" aria-hidden="true" />
+              <ClearbookLogo className="mb-3 size-8 text-foreground" />
               <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{heading}</h1>
               <FieldDescription className="text-center sm:text-base">{subheading}</FieldDescription>
             </div>
@@ -661,7 +662,7 @@ export function LoginForm({
         <form onSubmit={onRegisterSubmit ?? ((e) => e.preventDefault())}>
           <FieldGroup>
             <div className="flex flex-col items-center gap-1 text-center">
-              <Command className="mb-3 size-6 text-foreground" aria-hidden="true" />
+              <ClearbookLogo className="mb-3 size-8 text-foreground" />
               <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{heading}</h1>
               <FieldDescription className="text-center text-sm">{subheading}</FieldDescription>
             </div>
@@ -787,7 +788,7 @@ export function LoginForm({
       {activeMode === "forgot" && (
         <FieldGroup>
           <div className="flex flex-col items-center gap-1 text-center">
-            <Command className="mb-3 size-6 text-foreground" aria-hidden="true" />
+            <ClearbookLogo className="mb-3 size-8 text-foreground" />
             <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{heading}</h1>
             <FieldDescription className="text-center text-sm">{subheading}</FieldDescription>
           </div>

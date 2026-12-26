@@ -16,6 +16,7 @@ const requiredFiles = [
   'src/app/pay/page.tsx',
   'src/app/signup/page.tsx',
   'src/components/ClearbookPayCheckout.tsx',
+  'src/components/ClearbookLogo.tsx',
   'src/components/NirvulWorkspace.tsx',
   'src/lib/api.ts',
   'src/lib/billingFormat.ts',

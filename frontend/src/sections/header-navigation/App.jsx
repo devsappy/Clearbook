@@ -11,11 +11,12 @@ function Link({to,children,...props}){return <a href={to} {...props}>{children}<
 function BrandLogo(){
   return (
     <span className="brand-lockup" style={{display:'inline-flex',alignItems:'center',gap:8}}>
-      <svg viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="#166534" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="3.5" y="3.5" width="25" height="25" rx="8.5" />
-        <path d="M16 23.5v-9" />
-        <path d="M16 16c0-4.2 2.9-6.9 7-6.9 0 4.2-2.9 6.9-7 6.9Z" />
-        <path d="M16 19c0-3.3-2.3-5.4-5.6-5.4 0 3.3 2.3 5.4 5.6 5.4Z" />
+      <svg viewBox="0 0 32 32" width="28" height="28" fill="none" style={{color:'#18181B'}} aria-hidden="true">
+        <path d="M14.3 2.8H17.7V11.2L16 9.35L14.3 11.2Z" fill="#6701E6" />
+        <path d="M12.6 4.4H9.4C6.55 4.4 4.4 6.55 4.4 9.4V22.6C4.4 25.45 6.55 27.6 9.4 27.6H14.85" stroke="currentColor" strokeWidth="2.9" strokeLinecap="butt" />
+        <path d="M19.4 4.4H22.6C25.45 4.4 27.6 6.55 27.6 9.4V22.6C27.6 25.45 25.45 27.6 22.6 27.6H17.15" stroke="currentColor" strokeWidth="2.9" strokeLinecap="butt" />
+        <path d="M15.05 13.7C14.85 11.8 13.3 10.6 9.9 9.5C9.35 9.32 8.9 9.65 8.9 10.25V19.95C8.9 20.75 9.35 21.35 10.1 21.7C12.75 22.95 14.35 23.95 15.05 26.2V13.7Z" fill="currentColor" />
+        <path d="M16.95 13.7C17.15 11.8 18.7 10.6 22.1 9.5C22.65 9.32 23.1 9.65 23.1 10.25V19.95C23.1 20.75 22.65 21.35 21.9 21.7C19.25 22.95 17.65 23.95 16.95 26.2V13.7Z" fill="currentColor" />
       </svg>
       <span style={{fontWeight:700,fontSize:16,letterSpacing:'-0.03em',color:'#111'}}>Clearbook</span>
     </span>

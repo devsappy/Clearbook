@@ -1,7 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="9" fill="#1d7347" />
-  <rect x="4" y="4" width="24" height="24" rx="7" stroke="#ffffff" stroke-width="2.2" />
-  <path d="M16 22.5v-8.5" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" />
-  <path d="M16 15.5c0-3.8 2.6-6.3 6.4-6.3 0 3.8-2.6 6.3-6.4 6.3Z" fill="#cdeedb" />
-  <path d="M16 18.2c0-3-2.1-4.9-5.1-4.9 0 3 2.1 4.9 5.1 4.9Z" fill="#cdeedb" />
+  <rect x="0.5" y="0.5" width="31" height="31" rx="8" fill="#ffffff" stroke="#e4e4e7" />
+  <g transform="translate(3.2, 3.2) scale(0.8)">
+    <path d="M14.3 2.8H17.7V11.2L16 9.35L14.3 11.2Z" fill="#6701E6" />
+    <path d="M12.6 4.4H9.4C6.55 4.4 4.4 6.55 4.4 9.4V22.6C4.4 25.45 6.55 27.6 9.4 27.6H14.85" stroke="#18181B" stroke-width="2.9" stroke-linecap="butt" />
+    <path d="M19.4 4.4H22.6C25.45 4.4 27.6 6.55 27.6 9.4V22.6C27.6 25.45 25.45 27.6 22.6 27.6H17.15" stroke="#18181B" stroke-width="2.9" stroke-linecap="butt" />
+    <path d="M15.05 13.7C14.85 11.8 13.3 10.6 9.9 9.5C9.35 9.32 8.9 9.65 8.9 10.25V19.95C8.9 20.75 9.35 21.35 10.1 21.7C12.75 22.95 14.35 23.95 15.05 26.2V13.7Z" fill="#18181B" />
+    <path d="M16.95 13.7C17.15 11.8 18.7 10.6 22.1 9.5C22.65 9.32 23.1 9.65 23.1 10.25V19.95C23.1 20.75 22.65 21.35 21.9 21.7C19.25 22.95 17.65 23.95 16.95 26.2V13.7Z" fill="#18181B" />
+  </g>
 </svg>

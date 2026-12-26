@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { User } from '@/types';
+import { ClearbookLogo } from './ClearbookLogo';
 import {
   Activity,
   AlertTriangle,
@@ -75,26 +76,6 @@ interface NavItemConfig {
   icon: LucideIcon;
   badge?: number | null;
   dot?: boolean;
-}
-
-function FernlyLeafLogo({ className = '' }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 32 32"
-      className={className}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={3.2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3.5" y="3.5" width="25" height="25" rx="8.5" />
-      <path d="M16 23.5v-9" />
-      <path d="M16 16c0-4.2 2.9-6.9 7-6.9 0 4.2-2.9 6.9-7 6.9Z" />
-      <path d="M16 19c0-3.3-2.3-5.4-5.6-5.4 0 3.3 2.3 5.4 5.6 5.4Z" />
-    </svg>
-  );
 }
 
 const CLIENT_TABS = [
@@ -325,7 +306,7 @@ export function Sidebar({
             aria-label="Clearbook Home"
             className="fy-focus flex items-center gap-2.5 rounded-xl text-left min-w-0"
           >
-            <FernlyLeafLogo
+            <ClearbookLogo
               className={`${isCompact ? 'h-[32px] w-[32px]' : 'h-[34px] w-[34px]'} text-[var(--fy-mark)] shrink-0`}
             />
             {!isCompact && (
