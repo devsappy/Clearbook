@@ -60,7 +60,7 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
 
   const [digestModalOpen, setDigestModalOpen] = useState(false);
   const [digestTime, setDigestTime] = useState('09:00');
-  const [digestLang, setDigestLang] = useState('বাংলা');
+  const [digestLang, setDigestLang] = useState('English');
   const [savingDigest, setSavingDigest] = useState(false);
 
   const [sendersModalOpen, setSendersModalOpen] = useState(false);
@@ -166,7 +166,9 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
       if (res.replies && res.replies.length > 0) {
         for (let i = 0; i < res.replies.length; i++) {
           const replyText = res.replies[i];
-          const isDraftCard = replyText.includes('এই এন্ট্রিটি ড্রাফট করা হয়েছে:');
+          const isDraftCard =
+            replyText.includes('Draft entry ready:') ||
+            replyText.includes('এই এন্ট্রিটি ড্রাফট করা হয়েছে:');
           const botMsg: WhatsAppChatMessage = {
             id: `bot-${Date.now()}-${i}`,
             sender: 'bot',
@@ -223,7 +225,7 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
 
         <div className="flex items-center gap-3 shrink-0">
           <button
-            onClick={() => handleSendMessage('প্যাকেজিং ৪০০ টাকা')}
+            onClick={() => handleSendMessage(`packaging ${symbol.trim() || '$'}45`)}
             className="border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-semibold shadow-sm transition"
           >
             Send a test message
@@ -260,14 +262,14 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
             </div>
 
             {/* Conversation Feed */}
-            <div className="flex-1 p-4 overflow-y-auto bg-[#F0F2F5] flex flex-col gap-3">
+            <div className="flex-1 p-4 overflow-y-auto bg-muted/40 dark:bg-[#141414] flex flex-col gap-3">
               {messages.length === 0 ? (
-                <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-slate-400">
-                  <div className="w-12 h-12 rounded-full bg-slate-200/80 flex items-center justify-center mb-2 text-slate-600">
+                <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-muted-foreground">
+                  <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-2 text-foreground">
                     <MessageCircleIcon className="w-6 h-6" />
                   </div>
-                  <p className="text-xs font-semibold text-slate-600">No WhatsApp messages yet</p>
-                  <p className="text-[11px] text-slate-400 mt-1 max-w-xs">
+                  <p className="text-xs font-semibold text-foreground">No WhatsApp messages yet</p>
+                  <p className="text-[11px] text-muted-foreground mt-1 max-w-xs">
                     Type a message or click a quick chip below to draft an entry.
                   </p>
                 </div>
@@ -283,29 +285,29 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
                         className={`p-3 rounded-2xl text-xs leading-relaxed shadow-sm ${
                           isUser
                             ? 'bg-[#DCF8C6] text-slate-900 rounded-tr-none'
-                            : 'bg-white text-slate-900 rounded-tl-none border border-slate-200/80'
+                            : 'bg-card text-foreground rounded-tl-none border border-border'
                         }`}
                       >
-                        {/* Structured Bengali Draft Card if present */}
+                        {/* Structured Draft Card if present */}
                         {msg.draft_card && (
-                          <div className="mb-2 p-2.5 rounded-xl bg-[#FAFCF9] border border-slate-200 text-xs flex flex-col gap-1">
-                            <div className="flex justify-between font-medium">
-                              <span className="text-slate-500">ধরন:</span>
-                              <span className="font-bold text-slate-800">খরচ — {msg.draft_card.head}</span>
+                          <div className="mb-2 p-2.5 rounded-xl bg-muted/60 border border-border text-xs flex flex-col gap-1">
+                            <div className="flex justify-between font-medium gap-3">
+                              <span className="text-muted-foreground">Type:</span>
+                              <span className="font-bold text-foreground">Expense — {msg.draft_card.head}</span>
                             </div>
-                            <div className="flex justify-between font-medium">
-                              <span className="text-slate-500">টাকা:</span>
-                              <span className="font-bold font-mono tabular-nums text-slate-900">
+                            <div className="flex justify-between font-medium gap-3">
+                              <span className="text-muted-foreground">Amount:</span>
+                              <span className="font-bold font-mono tabular-nums text-foreground">
                                 {symbol.trim()}{Number(msg.draft_card.amount || 0).toLocaleString('en-US')}
                               </span>
                             </div>
-                            <div className="flex justify-between font-medium">
-                              <span className="text-slate-500">তারিখ:</span>
-                              <span className="text-slate-700">{msg.draft_card.date}</span>
+                            <div className="flex justify-between font-medium gap-3">
+                              <span className="text-muted-foreground">Date:</span>
+                              <span className="text-foreground/90">{msg.draft_card.date}</span>
                             </div>
-                            <div className="mt-1 pt-1 border-t border-slate-200 text-[11px] font-semibold text-slate-600 flex justify-between">
-                              <span>ঠিক আছে?</span>
-                              <span className="text-[#025033]">হ্যাঁ / না</span>
+                            <div className="mt-1 pt-1 border-t border-border text-[11px] font-semibold text-muted-foreground flex justify-between">
+                              <span>Confirm entry?</span>
+                              <span className="text-emerald-600 dark:text-emerald-400">Yes / No</span>
                             </div>
                           </div>
                         )}
@@ -316,7 +318,7 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
                           renderBotTextWithSvg(msg.text)
                         )}
                       </div>
-                      <span className="text-[10px] text-slate-400 mt-1 px-1">{msg.timestamp}</span>
+                      <span className="text-[10px] text-muted-foreground mt-1 px-1">{msg.timestamp}</span>
                     </div>
                   );
                 })
@@ -325,42 +327,42 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
             </div>
 
             {/* Quick Response Chips */}
-            <div className="p-2 bg-slate-100 border-t border-slate-200 flex items-center gap-1.5 overflow-x-auto text-[11px]">
-              <span className="text-slate-400 px-1 font-semibold text-[10px] shrink-0">Quick chips:</span>
+            <div className="p-2 bg-muted/60 border-t border-border flex items-center gap-1.5 overflow-x-auto text-[11px]">
+              <span className="text-muted-foreground px-1 font-semibold text-[10px] shrink-0">Quick chips:</span>
               <button
                 type="button"
-                onClick={() => handleQuickChip('প্যাকেজিং ৫০০ টাকা')}
-                className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 whitespace-nowrap shadow-sm"
+                onClick={() => handleQuickChip(`packaging ${symbol.trim() || '$'}45`)}
+                className="px-2.5 py-1 rounded-full bg-card hover:bg-muted text-foreground border border-border whitespace-nowrap shadow-sm"
               >
-                প্যাকেজিং ৫০০ টাকা
+                {`packaging ${symbol.trim() || '$'}45`}
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickChip('salary 15000')}
-                className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 whitespace-nowrap shadow-sm"
+                onClick={() => handleQuickChip('salary 1500')}
+                className="px-2.5 py-1 rounded-full bg-card hover:bg-muted text-foreground border border-border whitespace-nowrap shadow-sm"
               >
-                salary 15000
+                salary 1500
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickChip('হ্যাঁ')}
+                onClick={() => handleQuickChip('Yes')}
                 className="px-2.5 py-1 rounded-full bg-[#E6F7EF] hover:bg-emerald-100 text-[#025033] font-bold border border-[#CAE4D8] whitespace-nowrap shadow-sm"
               >
-                হ্যাঁ
+                Yes
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickChip('না')}
+                onClick={() => handleQuickChip('No')}
                 className="px-2.5 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold border border-rose-200 whitespace-nowrap shadow-sm"
               >
-                না
+                No
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickChip('আজকের হিসাব')}
-                className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 whitespace-nowrap shadow-sm"
+                onClick={() => handleQuickChip("Today's summary")}
+                className="px-2.5 py-1 rounded-full bg-card hover:bg-muted text-foreground border border-border whitespace-nowrap shadow-sm"
               >
-                আজকের হিসাব
+                Today&apos;s summary
               </button>
             </div>
 
@@ -370,14 +372,14 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
                 e.preventDefault();
                 handleSendMessage();
               }}
-              className="p-3 bg-white border-t border-slate-200 flex items-center gap-2"
+              className="p-3 bg-card border-t border-border flex items-center gap-2"
             >
               <input
                 type="text"
-                placeholder="Type a message (e.g. প্যাকেজিং ৫০০ টাকা)..."
+                placeholder={`Type a message (e.g. packaging ${symbol.trim() || '$'}45 or summary)...`}
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                className="flex-1 text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#062E1F]"
+                className="flex-1 text-xs px-3.5 py-2.5 border border-border rounded-xl bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
               />
               <button
                 type="submit"
@@ -389,7 +391,7 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
             </form>
 
             {/* Footnote */}
-            <div className="p-2.5 bg-slate-50 border-t border-slate-200 text-[10px] text-slate-500 text-center leading-tight">
+            <div className="p-2.5 bg-muted/40 border-t border-border text-[10px] text-muted-foreground text-center leading-tight">
               Nothing is written to the ledger until the merchant answers. A message with no reply stays a draft and is listed here as waiting.
             </div>
           </div>
@@ -446,7 +448,7 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
               <div className="flex flex-col gap-1 text-xs pt-1">
                 <div className="flex justify-between py-0.5 border-b border-slate-100">
                   <span className="text-slate-500">Sends at:</span>
-                  <span className="font-semibold font-mono tabular-nums text-slate-800">{telemetry?.daily_digest?.sends_at ?? '—'} · Asia/Dhaka</span>
+                  <span className="font-semibold font-mono tabular-nums text-slate-800">{telemetry?.daily_digest?.sends_at ?? '—'} · {(telemetry?.daily_digest as any)?.timezone ?? 'UTC'}</span>
                 </div>
                 <div className="flex justify-between py-0.5 border-b border-slate-100">
                   <span className="text-slate-500">Language:</span>
@@ -603,7 +605,7 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
 
             <form onSubmit={handleSaveDigest} className="flex flex-col gap-3.5">
               <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-slate-700">Send time (Asia/Dhaka)</label>
+                <label className="text-xs font-semibold text-slate-700">Send time ({(telemetry?.daily_digest as any)?.timezone ?? 'UTC'})</label>
                 <input
                   type="time"
                   required
@@ -619,8 +621,8 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
                   onChange={(e) => setDigestLang(e.target.value)}
                   className="text-xs px-3 py-2 border border-slate-200 rounded-xl bg-white"
                 >
-                  <option value="বাংলা">বাংলা (Bengali)</option>
                   <option value="English">English</option>
+                  <option value="বাংলা">বাংলা (Bengali)</option>
                 </select>
               </div>
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
@@ -694,7 +696,7 @@ export function WhatsAppAssistantView({ onOpenDrawer, showToast }: WhatsAppAssis
                 <input
                   type="text"
                   required
-                  placeholder="+88017XXXXXXXX"
+                  placeholder="+1 555-014-8820"
                   value={senderPhone}
                   onChange={(e) => setSenderPhone(e.target.value)}
                   className="text-xs px-3 py-2 border border-slate-200 rounded-xl font-mono"

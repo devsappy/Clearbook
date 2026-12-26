@@ -824,7 +824,7 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                       type="text"
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="e.g. মারুফ"
+                      placeholder="e.g. Alex Rivera"
                       className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#D1D5DB] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#025033]"
                     />
                   </div>

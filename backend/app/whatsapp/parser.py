@@ -100,11 +100,11 @@ async def parse_message_llm(text: str) -> Optional[Dict[str, Any]]:
 
     model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
     system_prompt = (
-        "You are an expert accounting assistant for Bangladeshi e-commerce and retail merchants. "
-        "Analyze informal WhatsApp messages in Bengali, Banglish, or English. "
+        "You are an expert accounting assistant for global e-commerce and retail merchants. "
+        "Analyze WhatsApp messages in English or regional store vernacular. "
         "Extract financial transactions (expenses, withdrawals, price changes). "
         "Categories (head): 'packaging', 'salary', 'rent', 'utilities', 'software', 'transport', 'ad_spend', 'other_expense'. "
-        "Amount: extract total amount in Bangladeshi Taka as a float (e.g. 500.0, 5000.0 for '5k', 150.0 for 'দেড়শ টাকা'). "
+        "Amount: extract the total amount as a float in the store's currency (e.g. 45.0, 5000.0 for '5k'). "
         "If no transaction or amount is mentioned, amount_taka should be null. "
         "Return pure JSON format: "
         '{"intent": "expense"|"withdrawal"|"price_change"|"supplier_payment"|"other", '

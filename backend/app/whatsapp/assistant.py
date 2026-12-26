@@ -1,24 +1,34 @@
 """
 WhatsApp Assistant Conversation Loop.
 2-Step Confirmation State Machine:
-1. Message -> parse -> draft stored (NOT in ledger) -> confirmation in Bengali
-2. "হ্যাঁ" -> written to double-entry ledger with source 'whatsapp_confirmed'
-3. "না" -> discarded
+1. Message -> parse -> draft stored (NOT in ledger) -> confirmation prompt
+2. Confirm ("yes" / "হ্যাঁ") -> written to double-entry ledger with source 'whatsapp_confirmed'
+3. Cancel ("no" / "না") -> discarded
 """
 import json
 import re
 from typing import Dict, Any, List
-from app.db.session import insert, update, one, all, tx
+from app.db.session import insert, update, one, tx
 from app.lib.dates import now_iso, today
 from app.lib.money import format_money, format_taka_bn
-from app.domain.accounts import ACCOUNTS
 from app.domain.entries import record_expense, record_withdrawal
-from app.domain.merchants import merchant_currency
+from app.domain.merchants import merchant_currency, get_settings
 from app.domain.reports import profit_and_loss
 from app.whatsapp.parser import parse_message, parse_message_llm, is_yes, is_no
 from app.lib.events import event_bus
 
-HEAD_BN = {
+HEAD_LABELS = {
+    'packaging': 'Packaging & Supplies',
+    'salary': 'Payroll & Wages',
+    'rent': 'Facility & Office Rent',
+    'utilities': 'Utilities & Internet',
+    'software': 'Software & Domains',
+    'transport': 'Shipping & Transport',
+    'ad_spend': 'Advertising & Campaigns',
+    'other_expense': 'General Expense',
+}
+
+HEAD_LABELS_BN = {
     'packaging': 'প্যাকেজিং ও ব্যাগ',
     'salary': 'বেতন ও মজুরি',
     'rent': 'দোকান/অফিস ভাড়া',
@@ -29,11 +39,33 @@ HEAD_BN = {
     'other_expense': 'অন্যান্য সাধারণ খরচ',
 }
 
+# Backwards-compatible default alias (English labels by default)
+HEAD_BN = HEAD_LABELS
+
+
+def _has_bengali(text: str) -> bool:
+    return bool(text and re.search(r'[\u0980-\u09FF]', text))
+
+
+def _prefer_bengali(merchant_id: int, text: str = "") -> bool:
+    if _has_bengali(text):
+        return True
+    try:
+        cfg = get_settings(merchant_id) or {}
+        wa_cfg = (cfg.get('whatsapp') or {}) if isinstance(cfg, dict) else {}
+        lang = ((wa_cfg.get('daily_digest') or {}).get('language') or 'English').strip().lower()
+        return lang in ('bn', 'bengali', 'bangla', 'বাংলা')
+    except Exception:
+        return False
+
+
 async def handle_incoming(from_phone: str, text: str) -> List[str]:
     clean_phone = from_phone.replace('+', '').strip()
     user = one("SELECT * FROM users WHERE whatsapp = ? OR whatsapp LIKE ?", clean_phone, f"%{clean_phone[-10:]}")
     if not user:
-        return [f"দুঃখিত, এই নম্বরটি ({from_phone}) কোনো মার্চেন্ট অ্যাকাউন্টের সাথে যুক্ত নেই। Settings থেকে WhatsApp নম্বরটি যোগ করুন।"]
+        if _has_bengali(text):
+            return [f"দুঃখিত, এই নম্বরটি ({from_phone}) কোনো মার্চেন্ট অ্যাকাউন্টের সাথে যুক্ত নেই। Settings থেকে WhatsApp নম্বরটি যোগ করুন।"]
+        return [f"Sorry, this number ({from_phone}) is not linked to any Clearbook store account. Add your WhatsApp number in Assistant Settings."]
 
     merchant_id = user['merchant_id']
     m_currency = merchant_currency(merchant_id)
@@ -46,26 +78,38 @@ async def handle_incoming(from_phone: str, text: str) -> List[str]:
     )
 
     if pending:
+        pending_bn = _prefer_bengali(merchant_id, f"{text} {pending.get('raw_text') or ''}")
         if is_yes(text):
-            return [commit_draft(user, pending)]
+            return [commit_draft(user, pending, prefer_bn=pending_bn)]
         elif is_no(text):
             update('whatsapp_drafts', pending['id'], {'status': 'rejected', 'decided_at': now_iso()})
-            return ["❌ এন্ট্রি বাতিল করা হয়েছে। কোনো তথ্য লেজারে লেখা হয়নি।"]
+            if pending_bn:
+                return ["❌ এন্ট্রি বাতিল করা হয়েছে। কোনো তথ্য লেজারে লেখা হয়নি।"]
+            return ["❌ Entry discarded. Nothing was written to the ledger."]
 
-    # 2. Check for queries
-    if any(q in text.lower() for q in ['হিসাব', 'আজকের প্রফিট', 'summary', 'আজকের লাভ', 'আজকের হিসাব']):
+    use_bn = _prefer_bengali(merchant_id, text)
+
+    # 2. Check for summary queries
+    if any(q in text.lower() for q in ['হিসাব', 'আজকের প্রফিট', 'summary', "today's summary", 'profit', 'আজকের লাভ', 'আজকের হিসাব']):
         pnl = profit_and_loss(merchant_id, today(), today())
         sales = fmt_amt(pnl['gross_sales'])
         cogs = fmt_amt(pnl['cogs'])
         net = fmt_amt(pnl['net_profit'])
-        sign = "লাভ" if pnl['net_profit'] >= 0 else "লোকসান"
-        return [f"📊 আজকের সংক্ষিপ্ত হিসাব:\n• ডেলিভারি সেলস: {sales}\n• পণ্যের ক্রয়মূল্য (COGS): {cogs}\n• আজকের নিট {sign}: {net}"]
+        if use_bn:
+            sign = "লাভ" if pnl['net_profit'] >= 0 else "লোকসান"
+            return [f"📊 আজকের সংক্ষিপ্ত হিসাব:\n• ডেলিভারি সেলস: {sales}\n• পণ্যের ক্রয়মূল্য (COGS): {cogs}\n• আজকের নিট {sign}: {net}"]
+        sign_en = "profit" if pnl['net_profit'] >= 0 else "loss"
+        return [
+            f"📊 Today's Summary ({m_currency}):\n"
+            f"• Delivered Sales: {sales}\n"
+            f"• Cost of Goods Sold (COGS): {cogs}\n"
+            f"• Net {sign_en}: {net}"
+        ]
 
     # 3. Parse new expense message
     parsed = parse_message(text)
     parser_type = 'regex'
 
-    # Fall back to OpenAI LLM if regex could not extract an amount, categorized as generic other_expense, or has complex patterns (e.g. 5k)
     needs_llm = not parsed['amount'] or parsed['head'] == 'other_expense' or bool(re.search(r'\b\d+\s*[kK]\b', text))
     if needs_llm:
         llm_res = await parse_message_llm(text)
@@ -74,7 +118,9 @@ async def handle_incoming(from_phone: str, text: str) -> List[str]:
             parser_type = 'llm_openai'
 
     if not parsed['amount']:
-        return ["টাকার পরিমাণ বুঝতে পারিনি। অনুগ্রহ করে অঙ্ক স্পষ্টভাবে লিখুন (যেমন: 'packaging 500', 'packaging $25', বা 'ভাড়া ১৫০০০ টাকা')।"]
+        if use_bn:
+            return ["টাকার পরিমাণ বুঝতে পারিনি। অনুগ্রহ করে অঙ্ক স্পষ্টভাবে লিখুন (যেমন: 'packaging 500', 'packaging $25', বা 'ভাড়া ১৫০০০ টাকা')।"]
+        return ["Could not read the amount. Please include a clear number (for example: 'packaging $45' or 'salary 1500')."]
 
     draft_payload = {
         'intent': parsed['intent'],
@@ -84,7 +130,7 @@ async def handle_incoming(from_phone: str, text: str) -> List[str]:
         'note': parsed.get('note') or f"WhatsApp: {text}",
     }
 
-    draft_id = insert('whatsapp_drafts', {
+    insert('whatsapp_drafts', {
         'merchant_id': merchant_id,
         'user_id': user['id'],
         'status': 'pending',
@@ -96,39 +142,49 @@ async def handle_incoming(from_phone: str, text: str) -> List[str]:
         'created_at': now_iso(),
     })
 
-    taka_str = fmt_amt(parsed['amount'])
-    head_name = HEAD_BN.get(parsed['head'], parsed['head'])
+    amt_str = fmt_amt(parsed['amount'])
+    if use_bn:
+        head_name = HEAD_LABELS_BN.get(parsed['head'], parsed['head'])
+        return [
+            f"📝 এই এন্ট্রিটি ড্রাফট করা হয়েছে:\n"
+            f"  খাত: {head_name}\n"
+            f"  পরিমাণ: {amt_str}\n"
+            f"  তারিখ: {today()}\n\n"
+            f"নিশ্চিত করতে 'হ্যাঁ' লিখুন, অথবা বাতিল করতে 'না' লিখুন।"
+        ]
 
+    head_name = HEAD_LABELS.get(parsed['head'], parsed['head'])
     return [
-        f"📝 এই এন্ট্রিটি ড্রাফট করা হয়েছে:\n"
-        f"  খাত: {head_name}\n"
-        f"  পরিমাণ: {taka_str}\n"
-        f"  তারিখ: {today()}\n\n"
-        f"নিশ্চিত করতে 'হ্যাঁ' লিখুন, অথবা বাতিল করতে 'না' লিখুন।"
+        f"📝 Draft entry ready:\n"
+        f"  Category: {head_name}\n"
+        f"  Amount: {amt_str}\n"
+        f"  Date: {today()}\n\n"
+        f"Reply 'yes' to confirm or 'no' to cancel."
     ]
 
-def commit_draft(user: Dict[str, Any], pending: Dict[str, Any]) -> str:
+
+def commit_draft(user: Dict[str, Any], pending: Dict[str, Any], prefer_bn: bool | None = None) -> str:
     m = user['merchant_id']
     d = json.loads(pending['draft']) if isinstance(pending['draft'], str) else pending['draft']
+    use_bn = _prefer_bengali(m, pending.get('raw_text') or '') if prefer_bn is None else prefer_bn
     ctx = {'source': 'whatsapp_confirmed', 'actor': f"user:{user['id']}", 'draft_id': pending['id']}
 
     with tx():
         if d.get('intent') in ('expense', 'other'):
             jid = record_expense(m, {'head': d['head'], 'amount': d['amount'], 'date': d['date'], 'note': d['note']}, ctx)
-            ref = f"জার্নাল #{jid}"
+            ref = f"জার্নাল #{jid}" if use_bn else f"Journal #{jid}"
             from app.domain.exceptions import raised_unmatched_expense
             if d['head'] == 'other_expense':
-                # Category could not be determined from the message: posted to
-                # 'other_expense' for now, and the queue asks the merchant to assign
-                # the right financial head.
                 raised_unmatched_expense(m, d['amount'], jid, d.get('note') or '', f"user:{user['id']}")
         elif d.get('intent') == 'withdrawal':
             jid = record_withdrawal(m, {'amount': d['amount'], 'date': d['date'], 'note': d['note']}, ctx)
-            ref = f"উত্তোলন #{jid}"
+            ref = f"উত্তোলন #{jid}" if use_bn else f"Withdrawal #{jid}"
         else:
             raise ValueError(f"unknown intent {d.get('intent')}")
 
         update('whatsapp_drafts', pending['id'], {'status': 'confirmed', 'decided_at': now_iso(), 'result_ref': ref})
 
     event_bus.broadcast('whatsapp_confirmed', {'ref': ref, 'intent': d['intent']}, m)
-    return f"✅ লিখে রাখা হয়েছে ({ref})। ড্যাশবোর্ডে 'WhatsApp' ট্যাগসহ দেখা যাবে।"
+    if use_bn:
+        return f"✅ লিখে রাখা হয়েছে ({ref})। ড্যাশবোর্ডে 'WhatsApp' ট্যাগসহ দেখা যাবে।"
+    return f"✅ Posted to ledger ({ref}). Tagged 'WhatsApp' on your dashboard."

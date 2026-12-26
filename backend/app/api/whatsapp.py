@@ -8,56 +8,67 @@ Provides authenticated endpoints for:
 - POST /api/whatsapp/reject: reject pending draft
 """
 import json
-from typing import Dict, Any, Optional, List
+import re
+from typing import Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from app.api.auth import get_current_user
-from app.whatsapp.assistant import handle_incoming, commit_draft, HEAD_BN
-from app.db.session import one, all, update, insert
+from app.whatsapp.assistant import handle_incoming, commit_draft, HEAD_LABELS, HEAD_LABELS_BN
+from app.domain.merchants import get_settings, update_settings, merchant_currency
+from app.db.session import one, all, update
 from app.lib.dates import now_iso, today
-from app.lib.money import format_taka, format_taka_bn
+from app.lib.money import format_money, currency_symbol
 
 router = APIRouter(prefix="/api/whatsapp", tags=["WhatsApp Assistant"])
+
 
 class SimulateMessageInput(BaseModel):
     text: str
     phone: Optional[str] = None
 
+
 class DraftDecisionInput(BaseModel):
     draft_id: Optional[int] = None
     note: Optional[str] = None
+
 
 def _format_dt(val: Any) -> str:
     if not val:
         return ""
     return str(val)[:16].replace("T", ", ")
 
+
+def _is_bn_lang(digest_cfg: Dict[str, Any]) -> bool:
+    lang = str(digest_cfg.get("language") or "English").strip().lower()
+    return lang in ("bn", "bengali", "bangla", "বাংলা")
+
+
 @router.get("/overview")
 def get_whatsapp_overview(current: Dict[str, Any] = Depends(get_current_user)):
     """
     Returns connection telemetry, daily digest config, authorized senders,
-    active pending draft, and 24-month confirmation audit log.
+    active pending draft, and confirmation audit log.
     """
     m_id = current["merchantId"]
     user = current["user"]
+    m_currency = merchant_currency(m_id)
+    sym = currency_symbol(m_currency)
 
     # 1. Connection telemetry
     users_with_phone = all(
         "SELECT id, name, role, whatsapp FROM users WHERE merchant_id = ? AND whatsapp IS NOT NULL AND whatsapp != ''",
         m_id
     )
-    biz_phone = user.get("whatsapp") or (users_with_phone[0]["whatsapp"] if users_with_phone else "+880 1711-000000")
+    biz_phone = user.get("whatsapp") or (users_with_phone[0]["whatsapp"] if users_with_phone else "+1 555-0100")
     if not biz_phone.startswith("+"):
         biz_phone = f"+{biz_phone}"
 
-    # Drafts telemetry
     newest_draft = one(
         "SELECT created_at FROM whatsapp_drafts WHERE merchant_id = ? ORDER BY id DESC LIMIT 1",
         m_id
     )
     last_msg_in = _format_dt(newest_draft["created_at"]) if newest_draft else "None"
 
-    # Entries created this month
     cur_month_prefix = f"{today()[:7]}-01"
     month_drafts_row = one(
         "SELECT COUNT(*) as c FROM whatsapp_drafts WHERE merchant_id = ? AND status = 'confirmed' AND created_at >= ?",
@@ -65,27 +76,26 @@ def get_whatsapp_overview(current: Dict[str, Any] = Depends(get_current_user)):
     )
     entries_month = int(month_drafts_row["c"]) if month_drafts_row else 0
 
-    # Ledger sync timestamp
     newest_journal = one(
         "SELECT created_at FROM journals WHERE merchant_id = ? ORDER BY id DESC LIMIT 1",
         m_id
     )
     ledger_sync = _format_dt(newest_journal["created_at"]) if newest_journal else today()
 
-    # 2. Daily digest configuration (merge merchant-saved overrides if present)
-    from app.domain.merchants import get_settings as _get_merchant_settings
-    m_settings = _get_merchant_settings(m_id) or {}
+    # 2. Daily digest configuration (English & UTC default unless customized)
+    m_settings = get_settings(m_id) or {}
     wa_cfg = (m_settings.get("whatsapp") or {}) if isinstance(m_settings, dict) else {}
     digest_cfg = wa_cfg.get("daily_digest") or {}
+    use_bn = _is_bn_lang(digest_cfg)
     daily_digest = {
         "sends_at": digest_cfg.get("sends_at") or "09:00",
-        "timezone": digest_cfg.get("timezone") or "Asia/Dhaka",
-        "language": digest_cfg.get("language") or "বাংলা",
+        "timezone": digest_cfg.get("timezone") or "UTC",
+        "language": digest_cfg.get("language") or "English",
         "contains": digest_cfg.get("contains") or "Yesterday's profit, returns, unresolved count",
         "last_sent": f"{today()}, {digest_cfg.get('sends_at') or '09:00'}",
     }
 
-    # 3. Authorized senders list (from users table)
+    # 3. Authorized senders list
     all_users = all(
         "SELECT id, name, role, whatsapp FROM users WHERE merchant_id = ? ORDER BY id ASC",
         m_id
@@ -95,33 +105,33 @@ def get_whatsapp_overview(current: Dict[str, Any] = Depends(get_current_user)):
         phone = u.get("whatsapp") or "Not registered"
         if phone != "Not registered" and not phone.startswith("+"):
             phone = f"+{phone}"
-        role_label = u.get("role", "staff").capitalize()
+        role_label = u.get("role", "staff").replace("_", " ").capitalize()
         authorized_senders.append({
             "id": u["id"],
             "person": u["name"],
             "role": role_label,
             "number": phone,
-            "may_send": "Operating expenses & cash entries" if u.get("role") in ("owner", "admin", "manager") else "Expenses up to ৳5,000",
-            "needs_confirmation": "Always" if u.get("role") != "owner" else "Always",
+            "may_send": "Operating expenses & cash entries" if u.get("role") in ("owner", "admin", "manager", "agency_owner") else f"Expenses up to {sym}5,000",
+            "needs_confirmation": "Always",
         })
 
-    # 4. Confirmation log (from whatsapp_drafts)
+    # 4. Confirmation log
     raw_logs = all(
         "SELECT id, created_at, decided_at, raw_text, draft, status, result_ref "
         "FROM whatsapp_drafts WHERE merchant_id = ? ORDER BY id DESC LIMIT 50",
         m_id
     )
+    labels_map = HEAD_LABELS_BN if use_bn else HEAD_LABELS
     confirmation_log = []
     for l in raw_logs:
         try:
             d = json.loads(l["draft"]) if isinstance(l["draft"], str) else l["draft"]
         except Exception:
             d = {}
-        head_name = HEAD_BN.get(d.get("head", ""), d.get("head", ""))
+        head_name = labels_map.get(d.get("head", ""), d.get("head", ""))
         amount_poisha = d.get("amount", 0)
-        amount_taka = amount_poisha / 100 if amount_poisha else 0
-        understood_summary = f"{head_name} · ৳{amount_taka:,.0f}" if head_name else "Expense entry"
-        
+        understood_summary = f"{head_name} · {format_money(amount_poisha, m_currency)}" if head_name else "Expense entry"
+
         confirmation_log.append({
             "id": l["id"],
             "when": _format_dt(l["created_at"]),
@@ -132,7 +142,7 @@ def get_whatsapp_overview(current: Dict[str, Any] = Depends(get_current_user)):
             "result_ref": l.get("result_ref"),
         })
 
-    # 5. Pending draft if any
+    # 5. Pending draft
     pending = one(
         "SELECT * FROM whatsapp_drafts WHERE user_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
         user["id"]
@@ -147,9 +157,10 @@ def get_whatsapp_overview(current: Dict[str, Any] = Depends(get_current_user)):
             "id": pending["id"],
             "raw_text": pending["raw_text"],
             "head": d.get("head"),
-            "head_label": HEAD_BN.get(d.get("head", ""), d.get("head", "")),
+            "head_label": labels_map.get(d.get("head", ""), d.get("head", "")),
             "amount_poisha": d.get("amount", 0),
             "amount_taka": (d.get("amount", 0) / 100),
+            "currency": m_currency,
             "date": d.get("date", today()),
             "note": d.get("note", ""),
             "created_at": pending["created_at"],
@@ -170,13 +181,18 @@ def get_whatsapp_overview(current: Dict[str, Any] = Depends(get_current_user)):
         "pending_draft": pending_draft_data,
     }
 
+
 @router.get("/conversation")
 def get_whatsapp_conversation(current: Dict[str, Any] = Depends(get_current_user)):
     """
     Returns message thread history for the 2-way conversation simulator.
     """
     m_id = current["merchantId"]
-    user = current["user"]
+    m_currency = merchant_currency(m_id)
+    m_settings = get_settings(m_id) or {}
+    wa_cfg = (m_settings.get("whatsapp") or {}) if isinstance(m_settings, dict) else {}
+    digest_cfg = wa_cfg.get("daily_digest") or {}
+    use_bn_default = _is_bn_lang(digest_cfg)
 
     drafts = list(reversed(all(
         "SELECT * FROM whatsapp_drafts WHERE merchant_id = ? ORDER BY id DESC LIMIT 20",
@@ -190,7 +206,13 @@ def get_whatsapp_conversation(current: Dict[str, Any] = Depends(get_current_user
         except Exception:
             payload = {}
 
-        # 1. Outgoing user message
+        row_bn = use_bn_default or bool(re.search(r'[\u0980-\u09FF]', d.get("raw_text") or ""))
+        labels_map = HEAD_LABELS_BN if row_bn else HEAD_LABELS
+        head_name = labels_map.get(payload.get("head", ""), payload.get("head", "General Expense"))
+        amt_poisha = payload.get("amount", 0)
+        amt_val = amt_poisha / 100
+        amt_str = format_money(amt_poisha, m_currency)
+
         messages.append({
             "id": f"msg-user-{d['id']}",
             "sender": "user",
@@ -199,16 +221,23 @@ def get_whatsapp_conversation(current: Dict[str, Any] = Depends(get_current_user
             "status": "delivered",
         })
 
-        # 2. Assistant bot preview draft card
-        head_name = HEAD_BN.get(payload.get("head", ""), payload.get("head", "সাধারণ খরচ"))
-        taka_val = payload.get("amount", 0) / 100
-        preview_text = (
-            f"📝 এই এন্ট্রিটি ড্রাফট করা হয়েছে:\n"
-            f"  ধরন: খরচ — {head_name}\n"
-            f"  টাকা: ৳{taka_val:,.0f}\n"
-            f"  তারিখ: {payload.get('date', today())}\n\n"
-            f"ঠিক আছে? হ্যাঁ / না"
-        )
+        if row_bn:
+            preview_text = (
+                f"📝 এই এন্ট্রিটি ড্রাফট করা হয়েছে:\n"
+                f"  ধরন: খরচ — {head_name}\n"
+                f"  টাকা: {amt_str}\n"
+                f"  তারিখ: {payload.get('date', today())}\n\n"
+                f"ঠিক আছে? হ্যাঁ / না"
+            )
+        else:
+            preview_text = (
+                f"📝 Draft entry ready:\n"
+                f"  Type: Expense — {head_name}\n"
+                f"  Amount: {amt_str}\n"
+                f"  Date: {payload.get('date', today())}\n\n"
+                f"Confirm entry? Yes / No"
+            )
+
         messages.append({
             "id": f"msg-bot-preview-{d['id']}",
             "sender": "bot",
@@ -216,18 +245,17 @@ def get_whatsapp_conversation(current: Dict[str, Any] = Depends(get_current_user
             "timestamp": _format_dt(d["created_at"]),
             "draft_card": {
                 "head": head_name,
-                "amount": taka_val,
+                "amount": amt_val,
                 "date": payload.get("date", today()),
                 "status": d["status"],
             }
         })
 
-        # 3. User decision and Bot confirmation if decided
         if d["status"] == "confirmed":
             messages.append({
                 "id": f"msg-user-confirm-{d['id']}",
                 "sender": "user",
-                "text": "হ্যাঁ",
+                "text": "হ্যাঁ" if row_bn else "Yes",
                 "timestamp": _format_dt(d.get("decided_at") or d["created_at"]),
                 "status": "delivered",
             })
@@ -235,25 +263,34 @@ def get_whatsapp_conversation(current: Dict[str, Any] = Depends(get_current_user
             messages.append({
                 "id": f"msg-bot-committed-{d['id']}",
                 "sender": "bot",
-                "text": f'সেভ হয়েছে। {payload.get("date", today())}-এর খরচে {head_name} ৳{taka_val:,.0f} যোগ হলো। এন্ট্রি নম্বর {ref_num} · চাইলে উত্তর দিন "বাতিল" লিখে।',
+                "text": (
+                    f'সেভ হয়েছে। {payload.get("date", today())}-এর খরচে {head_name} {amt_str} যোগ হলো। এন্ট্রি নম্বর {ref_num} · চাইলে উত্তর দিন "বাতিল" লিখে।'
+                    if row_bn
+                    else f"✅ Saved. Added {head_name} ({amt_str}) on {payload.get('date', today())}. Entry {ref_num}."
+                ),
                 "timestamp": _format_dt(d.get("decided_at") or d["created_at"]),
             })
         elif d["status"] == "rejected":
             messages.append({
                 "id": f"msg-user-reject-{d['id']}",
                 "sender": "user",
-                "text": "না",
+                "text": "না" if row_bn else "No",
                 "timestamp": _format_dt(d.get("decided_at") or d["created_at"]),
                 "status": "delivered",
             })
             messages.append({
                 "id": f"msg-bot-rejected-{d['id']}",
                 "sender": "bot",
-                "text": "❌ এন্ট্রি বাতিল করা হয়েছে। কোনো তথ্য লেজারে লেখা হয়নি।",
+                "text": (
+                    "❌ এন্ট্রি বাতিল করা হয়েছে। কোনো তথ্য লেজারে লেখা হয়নি।"
+                    if row_bn
+                    else "❌ Entry discarded. Nothing was written to the ledger."
+                ),
                 "timestamp": _format_dt(d.get("decided_at") or d["created_at"]),
             })
 
     return {"messages": messages}
+
 
 @router.post("/simulate")
 async def simulate_whatsapp_message(
@@ -264,15 +301,14 @@ async def simulate_whatsapp_message(
     Sends message into WhatsApp conversation state machine.
     """
     user = current["user"]
+    m_id = current["merchantId"]
     phone = data.phone or user.get("whatsapp")
     if not phone:
-        # Default to a mock phone associated with this user if none registered
-        phone = f"01711{user['id']:06d}"
+        phone = f"1555{user['id']:07d}"
         update("users", user["id"], {"whatsapp": phone})
 
     replies = await handle_incoming(phone, data.text.strip())
 
-    # Check updated pending draft
     pending = one(
         "SELECT * FROM whatsapp_drafts WHERE user_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
         user["id"]
@@ -283,11 +319,15 @@ async def simulate_whatsapp_message(
             d = json.loads(pending["draft"]) if isinstance(pending["draft"], str) else pending["draft"]
         except Exception:
             d = {}
+        m_settings = get_settings(m_id) or {}
+        wa_cfg = (m_settings.get("whatsapp") or {}) if isinstance(m_settings, dict) else {}
+        use_bn = _is_bn_lang(wa_cfg.get("daily_digest") or {}) or bool(re.search(r'[\u0980-\u09FF]', pending.get("raw_text") or ""))
+        labels_map = HEAD_LABELS_BN if use_bn else HEAD_LABELS
         pending_draft_data = {
             "id": pending["id"],
             "raw_text": pending["raw_text"],
             "head": d.get("head"),
-            "head_label": HEAD_BN.get(d.get("head", ""), d.get("head", "")),
+            "head_label": labels_map.get(d.get("head", ""), d.get("head", "")),
             "amount_poisha": d.get("amount", 0),
             "amount_taka": (d.get("amount", 0) / 100),
             "date": d.get("date", today()),
@@ -299,6 +339,7 @@ async def simulate_whatsapp_message(
         "replies": replies,
         "pending_draft": pending_draft_data
     }
+
 
 @router.post("/confirm")
 def confirm_whatsapp_draft(current: Dict[str, Any] = Depends(get_current_user)):
@@ -316,12 +357,14 @@ def confirm_whatsapp_draft(current: Dict[str, Any] = Depends(get_current_user)):
     reply = commit_draft(user, pending)
     return {"ok": True, "reply": reply}
 
+
 @router.post("/reject")
 def reject_whatsapp_draft(current: Dict[str, Any] = Depends(get_current_user)):
     """
     Rejects active pending draft for current user.
     """
     user = current["user"]
+    m_id = current["merchantId"]
     pending = one(
         "SELECT * FROM whatsapp_drafts WHERE user_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
         user["id"]
@@ -330,7 +373,13 @@ def reject_whatsapp_draft(current: Dict[str, Any] = Depends(get_current_user)):
         raise HTTPException(status_code=400, detail="No pending draft waiting for rejection")
 
     update("whatsapp_drafts", pending["id"], {"status": "rejected", "decided_at": now_iso()})
-    return {"ok": True, "reply": "❌ এন্ট্রি বাতিল করা হয়েছে। কোনো তথ্য লেজারে লেখা হয়নি।"}
+    m_settings = get_settings(m_id) or {}
+    wa_cfg = (m_settings.get("whatsapp") or {}) if isinstance(m_settings, dict) else {}
+    use_bn = _is_bn_lang(wa_cfg.get("daily_digest") or {}) or bool(re.search(r'[\u0980-\u09FF]', pending.get("raw_text") or ""))
+    return {
+        "ok": True,
+        "reply": "❌ এন্ট্রি বাতিল করা হয়েছে। কোনো তথ্য লেজারে লেখা হয়নি।" if use_bn else "❌ Entry discarded. Nothing was written to the ledger."
+    }
 
 
 class WhatsAppSettingsInput(BaseModel):
@@ -352,16 +401,15 @@ def update_whatsapp_settings(
         raise HTTPException(status_code=403, detail="Only owners and managers can update WhatsApp settings.")
 
     if data.sends_at is not None or data.language is not None:
-        from app.domain.merchants import get_settings as _get_merchant_settings, update_settings as _update_merchant_settings
-        cur_s = _get_merchant_settings(m_id) or {}
+        cur_s = get_settings(m_id) or {}
         wa_cfg = dict(cur_s.get("whatsapp") or {}) if isinstance(cur_s, dict) else {}
         digest_cfg = dict(wa_cfg.get("daily_digest") or {})
         if data.sends_at is not None:
             digest_cfg["sends_at"] = data.sends_at.strip()[:5] or "09:00"
         if data.language is not None:
-            digest_cfg["language"] = data.language.strip() or "বাংলা"
+            digest_cfg["language"] = data.language.strip() or "English"
         wa_cfg["daily_digest"] = digest_cfg
-        _update_merchant_settings(m_id, {**cur_s, "whatsapp": wa_cfg})
+        update_settings(m_id, {**cur_s, "whatsapp": wa_cfg})
 
     if data.sender_user_id is not None and data.sender_whatsapp is not None:
         target = one("SELECT id FROM users WHERE id = ? AND merchant_id = ?", data.sender_user_id, m_id)

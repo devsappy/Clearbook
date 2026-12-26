@@ -842,7 +842,7 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast, initi
                   required
                   value={newCustomerName}
                   onChange={(e) => setNewCustomerName(e.target.value)}
-                  placeholder="e.g. মারুফ"
+                  placeholder="e.g. Alex Rivera"
                   className="w-full px-3 py-1.5 border border-[#D1D5DB] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#025033]"
                 />
               </div>
@@ -854,7 +854,7 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast, initi
                     type="text"
                     value={newCustomerPhone}
                     onChange={(e) => setNewCustomerPhone(e.target.value)}
-                    placeholder="017xxxxxxxx"
+                    placeholder="+1 555-014-8820"
                     className="w-full px-3 py-1.5 border border-[#D1D5DB] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#025033]"
                   />
                 </div>

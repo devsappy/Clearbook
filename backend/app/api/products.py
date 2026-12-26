@@ -16,7 +16,8 @@ from app.domain.products import (
     upsert_product, set_price, missing_price_products
 )
 from app.domain.reports import product_performance
-from app.lib.money import to_poisha
+from app.domain.merchants import merchant_currency
+from app.lib.money import to_poisha, format_money
 from app.lib.dates import now_iso, today
 from app.lib.audit import log_audit
 from app.lib.events import event_bus
@@ -741,6 +742,7 @@ def _validate_bulk_rows(m_id: int, rows: List[BulkPriceRow]):
       valid:   [{'product_id', 'sku', 'name', 'old_cost', 'old_cost_taka', 'new_cost', 'new_cost_taka', 'change_type', 'change_delta', 'effective_date', 'warnings': []}]
       skipped: [{'product_id', 'sku', 'reason'}]
     """
+    m_currency = merchant_currency(m_id)
     valid = []
     skipped = []
     for r in rows:
@@ -785,10 +787,10 @@ def _validate_bulk_rows(m_id: int, rows: List[BulkPriceRow]):
             change_delta = "First price"
         elif poisha > old_cost:
             change_type = "price_increase"
-            change_delta = f"+৳{(poisha - old_cost) / 100:,.0f}"
+            change_delta = f"+{format_money(poisha - old_cost, m_currency)}"
         elif poisha < old_cost:
             change_type = "price_decrease"
-            change_delta = f"-৳{(old_cost - poisha) / 100:,.0f}"
+            change_delta = f"-{format_money(old_cost - poisha, m_currency)}"
         else:
             change_type = "no_change"
             change_delta = "no change"

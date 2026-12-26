@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useCurrency } from '@/lib/currencyContext';
 import { WhatsAppIcon, CloseIcon, CheckIcon, AlertIcon, FileTextIcon, BarChartIcon } from './icons';
 
 function renderDrawerMessageText(text: string) {
@@ -64,10 +65,12 @@ interface WhatsAppDrawerProps {
 
 export function WhatsAppDrawer({ isOpen, onClose, onSuccess }: WhatsAppDrawerProps) {
   useEscapeKey(isOpen, onClose);
+  const { symbol } = useCurrency();
+  const sym = symbol.trim() || '$';
   const [messages, setMessages] = useState<Message[]>([
     {
       sender: 'bot',
-      text: 'আসসালামু আলাইকুম! আমি আপনার Clearbook WhatsApp সহকারী।\n\nআপনি যেকোনো খরচের হিসাব বাংলায় লিখে পাঠাতে পারেন (যেমন: "প্যাকেজিং ৪০০ টাকা" বা "salary 15000")।\n\nঅথবা আজকের প্রফিট দেখতে "আজকের হিসাব" লিখুন।',
+      text: `Hi! I'm your Clearbook WhatsApp Assistant.\n\nSend any business expense in plain English (for example: "packaging ${sym}45" or "salary 1500").\n\nOr send "summary" to view today's profit & loss.`,
       time: 'Just now',
     },
   ]);
@@ -93,7 +96,7 @@ export function WhatsAppDrawer({ isOpen, onClose, onSuccess }: WhatsAppDrawerPro
     try {
       const res = await apiWhatsApp.simulate(text);
 
-      const replies: string[] = res.replies && res.replies.length > 0 ? res.replies : ['মেসেজ গৃহীত হয়েছে।'];
+      const replies: string[] = res.replies && res.replies.length > 0 ? res.replies : ['Message received.'];
       replies.forEach((r) => {
         setMessages((prev) => [
           ...prev,
@@ -105,7 +108,7 @@ export function WhatsAppDrawer({ isOpen, onClose, onSuccess }: WhatsAppDrawerPro
         ]);
       });
 
-      if (text === 'হ্যাঁ' || text === 'yes') {
+      if (text.toLowerCase() === 'yes' || text === 'হ্যাঁ') {
         onSuccess('WhatsApp entry confirmed and posted to the double-entry books!');
       }
     } catch (err: any) {
@@ -173,29 +176,29 @@ export function WhatsAppDrawer({ isOpen, onClose, onSuccess }: WhatsAppDrawerPro
         {/* Quick prompt buttons */}
         <div className="px-4 py-2 bg-[#E6F7EF] border-t border-[#CAE4D8] flex items-center gap-1.5 overflow-x-auto text-xs">
           <button
-            onClick={() => handleSend('প্যাকেজিং ৪০০ টাকা')}
+            onClick={() => handleSend(`packaging ${sym}45`)}
             className="px-2.5 py-1 rounded-full bg-[#FFFFFF] text-[#025033] border border-[#E5EAE7] hover:bg-[#CAE4D8] text-[11px] whitespace-nowrap transition"
           >
-            প্যাকেজিং ৪০০ টাকা
+            {`packaging ${sym}45`}
           </button>
           <button
-            onClick={() => handleSend('salary 15000')}
+            onClick={() => handleSend('salary 1500')}
             className="px-2.5 py-1 rounded-full bg-[#FFFFFF] text-[#025033] border border-[#E5EAE7] hover:bg-[#CAE4D8] text-[11px] whitespace-nowrap transition"
           >
-            salary 15000
+            salary 1500
           </button>
           <button
-            onClick={() => handleSend('হ্যাঁ')}
+            onClick={() => handleSend('Yes')}
             className="px-2.5 py-1 rounded-full bg-[#025033] text-[#FFFFFF] hover:bg-[#05572F] text-[11px] font-bold whitespace-nowrap flex items-center gap-1 transition"
           >
             <CheckIcon className="w-3 h-3 text-[#FFFFFF]" />
-            <span>হ্যাঁ (Confirm)</span>
+            <span>Confirm (Yes)</span>
           </button>
           <button
-            onClick={() => handleSend('আজকের হিসাব')}
+            onClick={() => handleSend("Today's summary")}
             className="px-2.5 py-1 rounded-full bg-[#FFFFFF] text-[#025033] border border-[#E5EAE7] hover:bg-[#CAE4D8] text-[11px] whitespace-nowrap transition"
           >
-            আজকের হিসাব
+            Today&apos;s summary
           </button>
         </div>
 
@@ -203,7 +206,7 @@ export function WhatsAppDrawer({ isOpen, onClose, onSuccess }: WhatsAppDrawerPro
         <div className="p-3 bg-[#FFFFFF] border-t border-[#E5EAE7] flex items-center gap-2">
           <input
             type="text"
-            placeholder="Type in Bangla or English..."
+            placeholder={`Type an expense (e.g. packaging ${sym}45) or 'summary'...`}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSend()}

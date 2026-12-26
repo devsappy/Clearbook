@@ -52,6 +52,31 @@ async def test_whatsapp_two_step_confirmation_machine():
     assert pnl_after['sections']['packaging']['amount'] == 40000
 
 @pytest.mark.asyncio
+async def test_whatsapp_english_universal_default():
+    m_id = create_merchant({'name': 'Global Studio', 'currency': 'USD'})
+    create_user(m_id, {
+        'phone': '15550148820',
+        'role': 'owner',
+        'full_name': 'Alex Rivera',
+        'password': 'secret_password_123'
+    })
+
+    resp1 = await handle_incoming('15550148820', 'packaging $45')
+    assert len(resp1) > 0
+    assert 'Draft entry ready:' in resp1[0]
+    assert 'Packaging & Supplies' in resp1[0]
+    assert '$45' in resp1[0]
+
+    resp2 = await handle_incoming('15550148820', 'yes')
+    assert len(resp2) > 0
+    assert 'Posted to ledger' in resp2[0]
+
+    d = today()
+    pnl = profit_and_loss(m_id, d[:7] + '-01', d)
+    assert pnl['sections']['packaging']['amount'] == 4500
+
+
+@pytest.mark.asyncio
 async def test_whatsapp_llm_fallback_parsing():
     from app.whatsapp.parser import parse_message_llm
     # Test conversational Bengali message that regex might miss or under-parse

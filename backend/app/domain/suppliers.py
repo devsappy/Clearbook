@@ -4,7 +4,8 @@ Domain logic for Supplier Master-Detail Ledger, Purchase Batches FIFO Payment Al
 from typing import Dict, Any, List, Optional
 from app.db.session import all, one, insert, update
 from app.lib.dates import now_iso, today
-from app.lib.money import to_poisha
+from app.lib.money import to_poisha, format_money
+from app.domain.merchants import merchant_currency
 
 def list_suppliers(merchant_id: int) -> Dict[str, Any]:
     """
@@ -222,7 +223,8 @@ def get_supplier_statement(merchant_id: int, supplier_id: int) -> Dict[str, Any]
 
     advance_note = None
     if adv > 0:
-        advance_note = f"A further ৳{adv / 100.0:,.0f} advance was paid against a batch not yet received. It sits as an asset, not against this balance."
+        m_currency = merchant_currency(merchant_id)
+        advance_note = f"A further {format_money(adv, m_currency)} advance was paid against a batch not yet received. It sits as an asset, not against this balance."
 
     return {
         'supplier': {
