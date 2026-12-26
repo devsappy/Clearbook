@@ -6,6 +6,7 @@ import { SUPPORTED_CURRENCIES, useCurrency } from '@/lib/currencyContext';
 import { IntegrationsHubData, IntegrationSourceCard, UniversalConnectorSpec } from '@/types';
 import { CheckIcon, CloseIcon, ChevronUpIcon, ChevronDownIcon } from './icons';
 import { UniversalConnectorModal } from './UniversalConnectorModal';
+import { ErrorCard } from './ui/toast';
 
 interface IntegrationsViewProps {
   onOpenSyncLog?: () => void;
@@ -882,58 +883,45 @@ export function IntegrationsView({
       </div>
 
       {loadError && (
-        <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4 flex items-center justify-between gap-3">
-          <span className="text-xs text-rose-700 dark:text-rose-300 font-medium">{loadError}</span>
-          <button
-            type="button"
-            onClick={loadData}
-            className="px-3 py-1.5 bg-card border border-border rounded-xl text-xs font-semibold text-foreground hover:bg-muted fy-focus"
-          >
-            Retry
-          </button>
-        </div>
+        <ErrorCard
+          message={loadError}
+          actionLabel="Retry"
+          onAction={loadData}
+          onDismiss={() => setLoadError(null)}
+        />
       )}
 
       {/* Critical Degraded/Expired Token Alert Banner */}
       {data?.alert && (
-        <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-          <div className="flex flex-col min-w-0">
-            <span className="text-sm font-bold text-rose-700 dark:text-rose-300">{data.alert.title}</span>
-            <span className="text-xs text-rose-600/90 dark:text-rose-200/80 mt-0.5 max-w-2xl leading-relaxed">
-              {data.alert.description}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              const titleLower = (data.alert?.title || '').toLowerCase();
-              const labelLower = (data.alert?.action_label || '').toLowerCase();
-              if (titleLower.includes('meta') || labelLower.includes('meta')) {
-                setMetaFeedback(null);
-                setMetaModalOpen(true);
-                prefillFromSettings();
-              } else if (titleLower.includes('pathao')) {
-                openCourierSettings('pathao');
-              } else if (titleLower.includes('steadfast')) {
-                openCourierSettings('steadfast');
-              } else if (titleLower.includes('shopify')) {
-                setShopifyFeedback(null);
-                setShopifyModalOpen(true);
-                prefillFromSettings();
-              } else if (titleLower.includes('daraz')) {
-                setDarazFeedback(null);
-                setDarazModalOpen(true);
-                prefillFromSettings();
-              } else {
-                setTokenFeedback(null);
-                setTokenModalOpen(true);
-              }
-            }}
-            className="bg-card hover:bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/40 font-semibold px-4 py-2 rounded-xl text-xs shadow-sm shrink-0 self-start sm:self-auto transition-colors fy-focus"
-          >
-            {data.alert.action_label}
-          </button>
-        </div>
+        <ErrorCard
+          title={data.alert.title}
+          message={data.alert.description}
+          actionLabel={data.alert.action_label}
+          onAction={() => {
+            const titleLower = (data.alert?.title || '').toLowerCase();
+            const labelLower = (data.alert?.action_label || '').toLowerCase();
+            if (titleLower.includes('meta') || labelLower.includes('meta')) {
+              setMetaFeedback(null);
+              setMetaModalOpen(true);
+              prefillFromSettings();
+            } else if (titleLower.includes('pathao')) {
+              openCourierSettings('pathao');
+            } else if (titleLower.includes('steadfast')) {
+              openCourierSettings('steadfast');
+            } else if (titleLower.includes('shopify')) {
+              setShopifyFeedback(null);
+              setShopifyModalOpen(true);
+              prefillFromSettings();
+            } else if (titleLower.includes('daraz')) {
+              setDarazFeedback(null);
+              setDarazModalOpen(true);
+              prefillFromSettings();
+            } else {
+              setTokenFeedback(null);
+              setTokenModalOpen(true);
+            }
+          }}
+        />
       )}
 
       {/* Filter & Search Toolbar */}
@@ -1157,14 +1145,11 @@ export function IntegrationsView({
 
                 {/* Internal Callout Box for Error State */}
                 {card.error_reason && (
-                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs flex flex-col gap-1">
-                    <span className="font-bold text-rose-700 dark:text-rose-300">Reason: {card.error_reason}</span>
-                    {card.fix_hint && (
-                      <span className="text-[11px] text-rose-600/90 dark:text-rose-200/80 leading-relaxed">
-                        {card.fix_hint}
-                      </span>
-                    )}
-                  </div>
+                  <ErrorCard
+                    compact
+                    title={`Reason: ${card.error_reason}`}
+                    message={card.fix_hint || 'Reconnect or re-authorize to resume automatic sync.'}
+                  />
                 )}
 
                 {/* Action Buttons */}
@@ -1265,9 +1250,7 @@ export function IntegrationsView({
             </div>
 
             {metaFeedback && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {metaFeedback}
-              </div>
+              <ErrorCard compact message={metaFeedback} onDismiss={() => setMetaFeedback(null)} />
             )}
 
             <form onSubmit={handleSaveMetaAds} className="flex flex-col gap-3.5">
@@ -1354,9 +1337,7 @@ export function IntegrationsView({
             </div>
 
             {courierFeedback && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {courierFeedback}
-              </div>
+              <ErrorCard compact message={courierFeedback} onDismiss={() => setCourierFeedback(null)} />
             )}
 
             <form onSubmit={handleSaveCourier} className="flex flex-col gap-3.5">
@@ -1462,9 +1443,7 @@ export function IntegrationsView({
             </div>
 
             {storeFeedback && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {storeFeedback}
-              </div>
+              <ErrorCard compact message={storeFeedback} onDismiss={() => setStoreFeedback(null)} />
             )}
 
             <form onSubmit={handleSaveStore} className="flex flex-col gap-3.5">
@@ -1559,9 +1538,7 @@ export function IntegrationsView({
             </p>
 
             {tokenFeedback && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {tokenFeedback}
-              </div>
+              <ErrorCard compact message={tokenFeedback} onDismiss={() => setTokenFeedback(null)} />
             )}
 
             <form onSubmit={handleFixRedxToken} className="flex flex-col gap-3.5">
@@ -1790,9 +1767,7 @@ export function IntegrationsView({
             </div>
 
             {shopifyFeedback && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {shopifyFeedback}
-              </div>
+              <ErrorCard compact message={shopifyFeedback} onDismiss={() => setShopifyFeedback(null)} />
             )}
 
             <form onSubmit={handleSaveShopify} className="flex flex-col gap-3.5 max-h-[78vh] overflow-y-auto pr-1">
@@ -1990,9 +1965,7 @@ export function IntegrationsView({
             </div>
 
             {customFeedback && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {customFeedback}
-              </div>
+              <ErrorCard compact message={customFeedback} onDismiss={() => setCustomFeedback(null)} />
             )}
 
             {customTab === 'config' ? (
@@ -2244,9 +2217,7 @@ X-API-Key: your_custom_api_key
             </div>
 
             {wooFeedback && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                {wooFeedback}
-              </div>
+              <ErrorCard compact message={wooFeedback} onDismiss={() => setWooFeedback(null)} />
             )}
 
             <form onSubmit={handleSaveWooCommerce} className="flex flex-col gap-3.5">

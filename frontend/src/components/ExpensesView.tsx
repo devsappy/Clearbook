@@ -5,6 +5,7 @@ import { apiExpenses, newIdempotencyKey } from '@/lib/api';
 import { useCurrency } from '@/lib/currencyContext';
 import { ExpensesSummaryResponse, RecurringExpensesResponse, RecurringExpenseItem, ExpenseEntryItem, User } from '@/types';
 import { CheckIcon, CloseIcon } from './icons';
+import { ErrorCard } from './ui/toast';
 
 interface ExpensesViewProps {
   currentUser?: User | null;
@@ -682,10 +683,7 @@ export function ExpensesView({ currentUser, onNavigate, onOpenAddExpenseModal, s
             )}
 
             {formError && (
-              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-1.5">
-                <CloseIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>{formError}</span>
-              </div>
+              <ErrorCard compact message={formError} onDismiss={() => setFormError('')} />
             )}
 
             <form onSubmit={handleAddExpense} className="flex flex-col gap-3">

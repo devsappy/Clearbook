@@ -5,12 +5,13 @@ import { api } from '@/lib/api';
 import { formatBillingAmount } from '@/lib/billingFormat';
 import { useCurrency } from '@/lib/currencyContext';
 import { RefreshIcon, CloseIcon, PlusIcon } from './icons';
+import { ErrorCard } from './ui/toast';
 
 interface AdminConsoleViewProps {
   currentTab: string;
   onTabChange: (tab: string) => void;
   onInspectTenant: (tenantId: number, tenantName: string) => void;
-  showToast?: (msg: string) => void;
+  showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
 export function AdminConsoleView({
@@ -207,7 +208,7 @@ export function AdminConsoleView({
       showToast(`Retry triggered for job ${jobKey}`);
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Retry failed');
+      showToast(err.message || 'Retry failed', 'error');
     }
   };
 
@@ -217,7 +218,7 @@ export function AdminConsoleView({
       showToast(`Worker fleet scaled to ${target} workers`);
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Scaling failed');
+      showToast(err.message || 'Scaling failed', 'error');
     }
   };
 
@@ -227,7 +228,7 @@ export function AdminConsoleView({
       showToast(res?.message || `Revoked ${res?.revoked_count ?? 0} stale sessions`);
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Revocation failed');
+      showToast(err.message || 'Revocation failed', 'error');
     }
   };
 
@@ -239,7 +240,7 @@ export function AdminConsoleView({
         loadUserSessions(selectedUser.id);
       }
     } catch (err: any) {
-      showToast(err.message || 'Failed to revoke session');
+      showToast(err.message || 'Failed to revoke session', 'error');
     }
   };
 
@@ -250,7 +251,7 @@ export function AdminConsoleView({
       loadUserSessions(userId);
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Failed to revoke all sessions');
+      showToast(err.message || 'Failed to revoke all sessions', 'error');
     }
   };
 
@@ -260,7 +261,7 @@ export function AdminConsoleView({
       showToast(`Retry collection completed for invoice #${invoiceId}`);
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Failed to retry invoice');
+      showToast(err.message || 'Failed to retry invoice', 'error');
     }
   };
 
@@ -285,7 +286,7 @@ export function AdminConsoleView({
       showToast('Clearbook Pay gateway configuration saved.');
       loadTab();
     } catch (err: any) {
-      showToast(err?.message || 'Failed to update Clearbook Pay gateway configuration.');
+      showToast(err?.message || 'Failed to update Clearbook Pay gateway configuration.', 'error');
     } finally {
       setSavingClearpay(false);
     }
@@ -299,7 +300,7 @@ export function AdminConsoleView({
       showToast(res?.message || `Invoice #${invoiceId} approved & plan activated`);
       loadTab();
     } catch (err: any) {
-      showToast(err?.message || 'Failed to approve Clearbook Pay invoice');
+      showToast(err?.message || 'Failed to approve Clearbook Pay invoice', 'error');
     } finally {
       setProcessingClearpayId(null);
     }
@@ -315,7 +316,7 @@ export function AdminConsoleView({
       showToast(`Invoice #${invoiceId} marked rejected`);
       loadTab();
     } catch (err: any) {
-      showToast(err?.message || 'Failed to reject invoice');
+      showToast(err?.message || 'Failed to reject invoice', 'error');
     } finally {
       setProcessingClearpayId(null);
     }
@@ -327,7 +328,7 @@ export function AdminConsoleView({
       showToast('Relink notification dispatched to merchant owner');
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Failed to send relink request');
+      showToast(err.message || 'Failed to send relink request', 'error');
     }
   };
 
@@ -337,7 +338,7 @@ export function AdminConsoleView({
       showToast('Tenant has been paused');
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Failed to pause tenant');
+      showToast(err.message || 'Failed to pause tenant', 'error');
     }
   };
 
@@ -347,7 +348,7 @@ export function AdminConsoleView({
       showToast('Tenant access resumed');
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Failed to resume tenant');
+      showToast(err.message || 'Failed to resume tenant', 'error');
     }
   };
 
@@ -357,14 +358,14 @@ export function AdminConsoleView({
       showToast(`Global exception scan complete (${res?.total_open_items ?? 0} open items).`);
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Scan failed');
+      showToast(err.message || 'Scan failed', 'error');
     }
   };
 
   const handleOnboardTenant = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!onboardName.trim() || !onboardOwnerName.trim() || !onboardOwnerEmail.trim() || !onboardOwnerPassword) {
-      showToast('All fields are required to onboard a tenant');
+      showToast('All fields are required to onboard a tenant', 'error');
       return;
     }
     setOnboardSaving(true);
@@ -383,7 +384,7 @@ export function AdminConsoleView({
       setOnboardOwnerPassword('');
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Failed to onboard tenant');
+      showToast(err.message || 'Failed to onboard tenant', 'error');
     } finally {
       setOnboardSaving(false);
     }
@@ -400,7 +401,7 @@ export function AdminConsoleView({
       loadTab();
       loadTenantInspection(planModalTenant.id);
     } catch (err: any) {
-      showToast(err.message || 'Failed to change tenant plan');
+      showToast(err.message || 'Failed to change tenant plan', 'error');
     } finally {
       setPlanSaving(false);
     }
@@ -408,7 +409,7 @@ export function AdminConsoleView({
 
   const handlePostAnnouncement = async () => {
     if (!announcementTitle.trim()) {
-      showToast('Please enter an announcement title');
+      showToast('Please enter an announcement title', 'error');
       return;
     }
     try {
@@ -423,7 +424,7 @@ export function AdminConsoleView({
       setAnnouncementMsg('');
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Failed to publish announcement');
+      showToast(err.message || 'Failed to publish announcement', 'error');
     }
   };
 
@@ -433,7 +434,7 @@ export function AdminConsoleView({
       showToast(`Guardrail updated: ${key}`);
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Failed to update guardrail');
+      showToast(err.message || 'Failed to update guardrail', 'error');
     }
   };
 
@@ -443,7 +444,7 @@ export function AdminConsoleView({
       showToast(`Feature flag "${key}" set to ${pct}%`);
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Failed to update feature flag');
+      showToast(err.message || 'Failed to update feature flag', 'error');
     }
   };
 
@@ -453,7 +454,7 @@ export function AdminConsoleView({
       showToast(`Maintenance mode ${enabled ? 'activated' : 'deactivated'}`);
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Failed to toggle maintenance mode');
+      showToast(err.message || 'Failed to toggle maintenance mode', 'error');
     }
   };
 
@@ -467,7 +468,7 @@ export function AdminConsoleView({
       const res = await api.get<{ dead_letter_jobs: any[] }>('/api/admin/jobs/dead-letter');
       setDlqJobs(res?.dead_letter_jobs || []);
     } catch (err: any) {
-      showToast(err.message || 'Failed to load dead-letter queue');
+      showToast(err.message || 'Failed to load dead-letter queue', 'error');
     }
   };
 
@@ -477,7 +478,7 @@ export function AdminConsoleView({
       showToast(`Prompt ${version} rollout set to ${percentage}%`);
       loadTab();
     } catch (err: any) {
-      showToast(err.message || 'Failed to update rollout');
+      showToast(err.message || 'Failed to update rollout', 'error');
     }
   };
 
@@ -630,26 +631,12 @@ export function AdminConsoleView({
   return (
     <div className="flex flex-col gap-6 w-full pb-12 animate-in fade-in duration-150">
       {loadError && (
-        <div className="bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-900">
-          <div className="flex items-center gap-2.5">
-            <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-            <span className="font-semibold">{loadError}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={loadTab}
-              className="px-3 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold transition"
-            >
-              Retry
-            </button>
-            <button
-              onClick={() => setLoadError(null)}
-              className="px-2 py-1 rounded-lg hover:bg-rose-100 text-rose-700 font-semibold transition"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
+        <ErrorCard
+          message={loadError}
+          actionLabel="Retry"
+          onAction={loadTab}
+          onDismiss={() => setLoadError(null)}
+        />
       )}
       {/* =========================================================================
           PAGE 1: OVERVIEW (Improvements/Nirvul360 Admin Panel.pdf Page 1)
@@ -2442,32 +2429,18 @@ export function AdminConsoleView({
 
           {/* Failing Job Banner if exists */}
           {jobsData?.alert && (
-            <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex flex-col gap-3">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex items-start gap-3 text-xs">
-                  <span className="w-6 h-6 rounded-lg bg-rose-600 text-white flex items-center justify-center font-bold text-sm shrink-0">!</span>
-                  <div className="flex flex-col">
-                    <span className="font-bold text-rose-900 text-sm">
-                      {jobsData.alert.job_key} is failing
-                    </span>
-                    <span className="text-rose-800 text-xs">
-                      {jobsData.alert.consecutive_failures} consecutive failures · {jobsData.alert.error_message}
-                    </span>
-                  </div>
-                </div>
-                <button
-                  onClick={() => handleRetryJob(jobsData.alert.job_key)}
-                  className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition shadow-sm"
-                >
-                  Retry now
-                </button>
-              </div>
+            <ErrorCard
+              title={`${jobsData.alert.job_key} is failing`}
+              message={`${jobsData.alert.consecutive_failures} consecutive failures · ${jobsData.alert.error_message}`}
+              actionLabel="Retry now"
+              onAction={() => handleRetryJob(jobsData.alert.job_key)}
+            >
               {jobsData.alert.error_stack && (
-                <pre className="bg-[#3B0A0A] text-rose-200 p-3 rounded-xl text-xs font-mono overflow-x-auto leading-relaxed">
+                <pre className="mt-2 bg-black/30 text-white/95 p-3 rounded-lg text-xs font-mono overflow-x-auto leading-relaxed border border-white/15">
                   {jobsData.alert.error_stack}
                 </pre>
               )}
-            </div>
+            </ErrorCard>
           )}
 
           {totalQueueDepth > 200 && jobsData?.scaling_suggestion && (

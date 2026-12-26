@@ -13,6 +13,7 @@ import {
   EyeIcon,
   AlertIcon,
 } from './icons';
+import { ErrorCard } from './ui/toast';
 
 interface TenantOwner {
   id: number | null;
@@ -266,16 +267,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
 
       {/* Action Notice / Error Notification */}
       {actionError && (
-        <div className="bg-rose-50 text-rose-900 rounded-2xl px-5 py-3 text-xs flex items-center justify-between border border-rose-200 shadow-sm">
-          <span className="font-semibold">{actionError}</span>
-          <button
-            type="button"
-            onClick={() => setActionError(null)}
-            className="text-rose-700 hover:text-rose-950 font-bold ml-4"
-          >
-            &times;
-          </button>
-        </div>
+        <ErrorCard compact message={actionError} onDismiss={() => setActionError(null)} />
       )}
       {actionNotice && (
         <div className="bg-[#00432C] text-[#FFFFFF] rounded-2xl px-5 py-3 text-xs flex items-center justify-between shadow-lg border border-[#05572F] animate-in fade-in slide-in-from-top-1">
@@ -595,9 +587,7 @@ export function DeveloperCockpit({ onInspectTenant, activeMerchantId }: Develope
             </div>
 
             {createError && (
-              <div className="p-3 bg-[#E6F7EF] border border-[#3A8067] text-[#025033] text-xs rounded-xl font-medium">
-                {createError}
-              </div>
+              <ErrorCard compact message={createError} onDismiss={() => setCreateError('')} />
             )}
 
             <form onSubmit={handleCreateTenant} className="flex flex-col gap-3">

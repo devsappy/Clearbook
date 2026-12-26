@@ -8,6 +8,7 @@ import { useCurrency } from '@/lib/currencyContext';
 import { useEscapeKey } from '@/lib/useEscapeKey';
 import { Order, OrderDetailExtended } from '@/types';
 import { getSourceTag } from '@/lib/sourceTags';
+import { ErrorCard } from '@/components/ui/toast';
 import {
   ArrowRightLeft,
   Calendar,
@@ -563,8 +564,8 @@ export function OrdersView({ onRefreshParent, onOpenOrderModal, showToast, initi
                     </tr>
                   ) : loadError && orders.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-5 py-8 text-center text-xs text-rose-700 font-medium">
-                        {loadError}
+                      <td colSpan={7} className="px-5 py-6">
+                        <ErrorCard compact message={loadError} onDismiss={() => setLoadError(null)} />
                       </td>
                     </tr>
                   ) : orders.length === 0 ? (

@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { api } from '@/lib/api';
 import { useCurrency } from '@/lib/currencyContext';
 import { PlusIcon } from './icons';
+import { ErrorCard } from './ui/toast';
 
 interface JournalEntry {
   id: number;
@@ -101,9 +102,7 @@ export function MiscExpenseCard({ entries = [], onRefresh, onSuccess }: MiscExpe
       {/* Quick form */}
       <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
         {error && (
-          <div role="alert" className="p-3 bg-[var(--fy-rose-bg)] text-[var(--fy-rose)] text-[13px] rounded-[12px] font-medium">
-            {error}
-          </div>
+          <ErrorCard compact message={error} onDismiss={() => setError(null)} />
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>

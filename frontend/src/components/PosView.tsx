@@ -6,6 +6,7 @@ import { api, newIdempotencyKey } from '@/lib/api';
 import { useCurrency } from '@/lib/currencyContext';
 import { User, PosProductItem, PosOrdersSummary, PosRecentOrder } from '@/types';
 import { BanknoteIcon, GlobeIcon, ImageIcon, CameraIcon, SearchIcon, CheckIcon } from './icons';
+import { ErrorCard } from './ui/toast';
 
 interface PosViewProps {
   user?: User | null;
@@ -687,12 +688,14 @@ export function PosView({ user, onRefresh, counterName, merchantName, showToast 
                 )}
               </div>
               {loadError && (
-                <div className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between">
-                  <span>{loadError}</span>
-                  <button type="button" onClick={fetchProducts} className="font-semibold underline">
-                    Retry
-                  </button>
-                </div>
+                <ErrorCard
+                  compact
+                  message={loadError}
+                  actionLabel="Retry"
+                  onAction={fetchProducts}
+                  onDismiss={() => setLoadError(null)}
+                  className="mt-3"
+                />
               )}
             </div>
 

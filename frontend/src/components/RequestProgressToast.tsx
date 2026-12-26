@@ -6,6 +6,8 @@ import {
   RequestProgressState,
 } from '@/lib/api';
 import { CheckIcon, CloseIcon, AlertIcon } from './icons';
+import { Button } from './ui/button-1';
+import { CloseIcon as GeistCloseIcon } from './ui/toast';
 
 export function RequestProgressToast() {
   const [state, setState] = useState<RequestProgressState>({
@@ -64,7 +66,7 @@ export function RequestProgressToast() {
           setProgress(0);
           setElapsedSec(0);
           setCompletedBanner(null);
-        }, 900);
+        }, state.lastCompleted.status === 'error' ? 1800 : 900);
         return () => clearTimeout(hideTimer);
       }
       return;
@@ -96,18 +98,24 @@ export function RequestProgressToast() {
 
   return (
     <div
-      className="fixed bottom-[84px] lg:bottom-5 right-3 sm:right-5 z-[100] w-80 max-w-[calc(100vw-1.5rem)] pointer-events-auto"
-      role="status"
-      aria-live="polite"
+      className="fixed bottom-[84px] lg:bottom-5 right-4 z-[100] w-[min(420px,calc(100vw-2rem))] pointer-events-auto"
+      role={isError ? 'alert' : 'status'}
+      aria-live={isError ? 'assertive' : 'polite'}
     >
-      <div className="bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-xl p-3.5 flex flex-col gap-2.5">
+      <div
+        className={
+          isError
+            ? 'bg-ds-red-800 text-contrast-fg shadow-menu rounded-xl p-4 border border-white/10 flex flex-col gap-2.5'
+            : 'bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-xl p-3.5 flex flex-col gap-2.5'
+        }
+      >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             {isDone ? (
               <span
                 className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
                   isError
-                    ? 'bg-rose-100 text-rose-700'
+                    ? 'bg-white/15 text-white'
                     : 'bg-emerald-100 text-emerald-800'
                 }`}
               >
@@ -117,10 +125,10 @@ export function RequestProgressToast() {
               <span className="w-4 h-4 rounded-full border-2 border-slate-200 border-t-[#064E3B] animate-spin shrink-0" />
             )}
             <div className="min-w-0">
-              <div className="text-xs font-bold text-slate-900 truncate">
+              <div className={`text-xs font-bold truncate ${isError ? 'text-white' : 'text-slate-900'}`}>
                 {title}
               </div>
-              <div className="text-[11px] text-slate-600 flex items-center gap-1.5">
+              <div className={`text-[11px] flex items-center gap-1.5 ${isError ? 'text-white/90' : 'text-slate-600'}`}>
                 {!isDone ? (
                   <>
                     <span>Waiting for backend response</span>
@@ -142,25 +150,42 @@ export function RequestProgressToast() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setDismissedAt(Date.now());
-              setVisible(false);
-            }}
-            className="text-slate-500 hover:text-slate-800 p-1 leading-none flex items-center justify-center"
-            title="Hide progress popup"
-            aria-label="Hide progress popup"
-          >
-            <CloseIcon className="w-3.5 h-3.5" />
-          </button>
+          {isError ? (
+            <Button
+              type="tertiary"
+              svgOnly
+              size="small"
+              onClick={() => {
+                setDismissedAt(Date.now());
+                setVisible(false);
+              }}
+              className="!bg-transparent hover:!bg-white/15 shrink-0"
+              title="Hide progress popup"
+              aria-label="Hide progress popup"
+            >
+              <GeistCloseIcon className="fill-contrast-fg" />
+            </Button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setDismissedAt(Date.now());
+                setVisible(false);
+              }}
+              className="text-slate-500 hover:text-slate-800 p-1 leading-none flex items-center justify-center"
+              title="Hide progress popup"
+              aria-label="Hide progress popup"
+            >
+              <CloseIcon className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Progress Bar */}
-        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+        <div className={`w-full h-1.5 rounded-full overflow-hidden ${isError ? 'bg-white/25' : 'bg-slate-100'}`}>
           <div
             className={`h-full rounded-full transition-all duration-150 ${
-              isError ? 'bg-rose-600' : 'bg-[#064E3B]'
+              isError ? 'bg-white' : 'bg-[#064E3B]'
             }`}
             style={{ width: `${Math.max(8, progress)}%` }}
           />

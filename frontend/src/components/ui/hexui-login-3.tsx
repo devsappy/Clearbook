@@ -273,7 +273,10 @@ function FieldError({
     <div
       role="alert"
       data-slot="field-error"
-      className={cn("rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive", className)}
+      className={cn(
+        "rounded-xl bg-ds-red-800 text-contrast-fg shadow-menu border border-white/10 p-4 text-[0.875rem] leading-[21px] font-medium",
+        className
+      )}
       {...props}
     >
       {content}

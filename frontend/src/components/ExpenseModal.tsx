@@ -5,6 +5,7 @@ import { FolderOpen, Plus, Receipt, Sparkles } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useCurrency } from '@/lib/currencyContext';
 import { useEscapeKey } from '@/lib/useEscapeKey';
+import { ErrorCard } from './ui/toast';
 import {
   InputModal,
   InputModalField,
@@ -95,9 +96,12 @@ export function ExpenseModal({ isOpen, onClose, onSuccess }: ExpenseModalProps) 
       />
 
       {error && (
-        <div className="mb-4 p-3.5 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-medium">
-          {error}
-        </div>
+        <ErrorCard
+          compact
+          message={error}
+          onDismiss={() => setError(null)}
+          className="mb-4"
+        />
       )}
 
       <form id="clearbook-expense-form" onSubmit={handleSubmit} className="space-y-5">

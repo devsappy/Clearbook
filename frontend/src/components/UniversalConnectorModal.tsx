@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { apiIntegrations } from '../lib/api';
 import { UniversalConnectorSpec } from '../types';
 import { CloseIcon } from './icons';
+import { ErrorCard } from './ui/toast';
 
 interface UniversalConnectorModalProps {
   connector: UniversalConnectorSpec | null;
@@ -196,18 +197,17 @@ export function UniversalConnectorModal({
 
         <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">{connector.tagline}</p>
 
-        {feedback && (
-          <div
-            aria-live="polite"
-            className={`p-3 rounded-xl border text-xs font-medium ${
-              feedback.kind === 'error'
-                ? 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300'
-                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-            }`}
-          >
-            {feedback.text}
-          </div>
-        )}
+        {feedback &&
+          (feedback.kind === 'error' ? (
+            <ErrorCard compact message={feedback.text} onDismiss={() => setFeedback(null)} />
+          ) : (
+            <div
+              aria-live="polite"
+              className="p-3 rounded-xl border text-xs font-medium bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+            >
+              {feedback.text}
+            </div>
+          ))}
 
         <form onSubmit={handleSave} className="flex flex-col gap-3.5">
           {connector.fields.map((field) => {

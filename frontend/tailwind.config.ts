@@ -20,7 +20,37 @@ export default {
       spacing: {
         '4.5': '1.125rem',
       },
+      boxShadow: {
+        menu: "var(--ds-shadow-menu)",
+        "focus-ring": "var(--ds-focus-ring)",
+        "border-small": "var(--ds-shadow-border-small)",
+      },
+      keyframes: {
+        "fade-spin": {
+          "0%": { opacity: "1" },
+          "100%": { opacity: "0.15" },
+        },
+      },
+      animation: {
+        "fade-spin": "fade-spin 1.2s linear infinite",
+      },
       colors: {
+        "context-card-border": "var(--context-card-border)",
+        "contrast-fg": "var(--ds-contrast-fg)",
+        "geist-background": "var(--geist-background)",
+        "background-100": "var(--ds-background-100)",
+        "gray-1000": "var(--ds-gray-1000)",
+        "gray-1000-h": "var(--ds-gray-1000-h)",
+        "gray-alpha-200": "var(--ds-gray-alpha-200)",
+        "gray-alpha-400": "var(--ds-gray-alpha-400)",
+        "ds-red-800": "var(--ds-red-800)",
+        "ds-red-900": "var(--ds-red-900)",
+        "ds-blue-700": "var(--ds-blue-700)",
+        "ds-amber-800": "var(--ds-amber-800)",
+        "ds-amber-850": "var(--ds-amber-850)",
+        "ds-gray-100": "var(--ds-gray-100)",
+        "ds-gray-400": "var(--ds-gray-400)",
+        "ds-gray-700": "var(--ds-gray-700)",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
         card: {

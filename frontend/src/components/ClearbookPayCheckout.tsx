@@ -19,6 +19,7 @@ import {
 import { getApiBaseUrl } from '@/lib/api';
 import { formatBillingAmount } from '@/lib/billingFormat';
 import { SelfHostedCheckoutSession } from '@/types';
+import { ErrorCard } from './ui/toast';
 
 interface ClearbookPayCheckoutProps {
   session: SelfHostedCheckoutSession;
@@ -620,19 +621,20 @@ export function ClearbookPayCheckout({
         </form>
       )}
 
-      {feedback && (
-        <div
-          className={`p-3 rounded-xl border text-xs font-medium ${
-            feedback.type === 'error'
-              ? 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300'
-              : feedback.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-              : 'bg-amber-500/10 border-amber-500/30 text-foreground'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
+      {feedback &&
+        (feedback.type === 'error' ? (
+          <ErrorCard compact message={feedback.text} onDismiss={() => setFeedback(null)} />
+        ) : (
+          <div
+            className={`p-3 rounded-xl border text-xs font-medium ${
+              feedback.type === 'success'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                : 'bg-amber-500/10 border-amber-500/30 text-foreground'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        ))}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
   ActivityIcon,
   CheckIcon,
 } from './icons';
+import { ErrorCard } from './ui/toast';
 
 interface SuperAdminUsersViewProps {
   onRefreshParent?: () => void;
@@ -243,16 +244,12 @@ export function SuperAdminUsersView({ onRefreshParent }: SuperAdminUsersViewProp
 
       {/* 2. Platform User Metric KPI Cards */}
       {loadError && (
-        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex items-center justify-between text-xs text-rose-900">
-          <span className="font-medium">{loadError}</span>
-          <button
-            type="button"
-            onClick={loadUsersData}
-            className="px-3 py-1.5 bg-white border border-rose-300 rounded-xl font-semibold hover:bg-rose-50"
-          >
-            Retry
-          </button>
-        </div>
+        <ErrorCard
+          message={loadError}
+          actionLabel="Retry"
+          onAction={loadUsersData}
+          onDismiss={() => setLoadError(null)}
+        />
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         

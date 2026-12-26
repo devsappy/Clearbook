@@ -5,6 +5,7 @@ import { CourierIcon, MetaIcon, WhatsAppIcon, SupabaseIcon, LockIcon, CloseIcon,
 import { User } from '@/types';
 import { api } from '@/lib/api';
 import { useEscapeKey } from '@/lib/useEscapeKey';
+import { ErrorCard } from './ui/toast';
 
 interface IntegrationsModalProps {
   isOpen: boolean;
@@ -223,9 +224,12 @@ export function IntegrationsModal({ isOpen, onClose, user, onSuccess }: Integrat
         {/* Form Body */}
         <div className="p-6">
           {error && (
-            <div className="mb-4 p-3 bg-[#E6F7EF] border border-[#3A8067] text-[#025033] text-xs rounded-xl">
-              {error}
-            </div>
+            <ErrorCard
+              compact
+              message={error}
+              onDismiss={() => setError(null)}
+              className="mb-4"
+            />
           )}
 
           {activeTab === 'store' && (

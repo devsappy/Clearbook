@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { BoltIcon } from './icons';
 import { api } from '@/lib/api';
 import { User } from '@/types';
+import { ErrorCard } from './ui/toast';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -56,9 +57,7 @@ export function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) {
         </div>
 
         {error && (
-          <div className="p-3 bg-[#E6F7EF] border border-[#3A8067] text-[#025033] text-xs rounded-xl font-medium">
-            {error}
-          </div>
+          <ErrorCard compact message={error} onDismiss={() => setError(null)} />
         )}
 
         {/* Custom Credentials Option */}

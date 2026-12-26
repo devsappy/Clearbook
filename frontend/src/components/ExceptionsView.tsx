@@ -7,6 +7,7 @@ import { useCurrency } from '@/lib/currencyContext';
 import { downloadCsvFile } from '@/lib/exportCsv';
 import { useEscapeKey } from '@/lib/useEscapeKey';
 import { ExceptionQueueItem, ExceptionsSummaryResponse } from '@/types';
+import { ErrorCard } from '@/components/ui/toast';
 
 interface ExceptionsViewProps {
   onRefreshParent?: () => void;
@@ -394,8 +395,8 @@ export function ExceptionsView({ onRefreshParent, showToast, netProfitPoisha = 0
                 </tr>
               ) : loadError && paginatedItems.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-8 text-center text-xs text-rose-700 font-medium">
-                    {loadError}
+                  <td colSpan={6} className="px-6 py-6">
+                    <ErrorCard compact message={loadError} onDismiss={() => setLoadError(null)} />
                   </td>
                 </tr>
               ) : paginatedItems.length === 0 ? (

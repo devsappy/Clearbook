@@ -15,6 +15,7 @@ import {
 import { CheckIcon, CloseIcon } from './icons';
 import { ClearbookPayCheckout } from './ClearbookPayCheckout';
 import { SquishyPricingCard } from './ui/squishy-pricing';
+import { ErrorCard } from './ui/toast';
 import { ArrowLeft, Check, CreditCard, Moon, QrCode, Receipt, ShieldCheck, Sun } from 'lucide-react';
 
 interface RazorpayInstance {
@@ -1169,17 +1170,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                 )}
               </div>
               {billingNotice && (
-                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-slate-700 flex items-start justify-between gap-3">
-                  <span className="leading-relaxed">{billingNotice}</span>
-                  <button
-                    type="button"
-                    onClick={() => setBillingNotice(null)}
-                    aria-label="Dismiss billing notice"
-                    className="text-slate-400 hover:text-slate-600 p-0.5 shrink-0"
-                  >
-                    <CloseIcon className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                <ErrorCard compact message={billingNotice} onDismiss={() => setBillingNotice(null)} />
               )}
             </div>
           )}
@@ -1647,9 +1638,7 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
             )}
 
             {billingNotice && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs font-medium text-rose-600 dark:text-rose-300">
-                {billingNotice}
-              </div>
+              <ErrorCard compact message={billingNotice} onDismiss={() => setBillingNotice(null)} />
             )}
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border/70">

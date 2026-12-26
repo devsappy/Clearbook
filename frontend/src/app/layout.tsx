@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import { RequestProgressToast } from "@/components/RequestProgressToast";
+import { SiteToaster } from "@/components/ui/toast";
 import { CurrencyProvider } from "@/lib/currencyContext";
 import { ThemeProvider } from "@/lib/themeContext";
 
@@ -28,6 +29,7 @@ export default function RootLayout({
           <CurrencyProvider>
             {children}
             <RequestProgressToast />
+            <SiteToaster />
           </CurrencyProvider>
         </ThemeProvider>
       </body>

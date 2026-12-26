@@ -5,6 +5,7 @@ import { CashAccount } from '@/types';
 import { api } from '@/lib/api';
 import { useCurrency } from '@/lib/currencyContext';
 import { PlusIcon, InfoIcon } from './icons';
+import { ErrorCard } from './ui/toast';
 
 interface MoneyViewProps {
   cashAccounts?: CashAccount[];
@@ -208,9 +209,7 @@ export function MoneyView({
               </span>
             </div>
             {withdrawError && (
-              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-medium">
-                {withdrawError}
-              </div>
+              <ErrorCard compact message={withdrawError} onDismiss={() => setWithdrawError(null)} />
             )}
             <form onSubmit={handleWithdrawal} className="flex flex-col gap-3">
               <div>

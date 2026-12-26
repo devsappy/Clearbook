@@ -39,6 +39,7 @@ import { useCurrency } from '@/lib/currencyContext';
 import { realtime } from '@/lib/events';
 import { InfoIcon, MenuIcon, PauseIcon, PlayIcon } from '@/components/icons';
 import { NirvulAuthScreen } from '@/components/NirvulAuthScreen';
+import { siteToast } from '@/components/ui/toast';
 
 export function NirvulWorkspace() {
   const router = useRouter();
@@ -50,7 +51,6 @@ export function NirvulWorkspace() {
   const [customDates, setCustomDates] = useState<{ from: string; to: string } | null>(null);
   const [globalOrderSearch, setGlobalOrderSearch] = useState<string>('');
   const [liveStatus, setLiveStatus] = useState<'connected' | 'connecting' | 'offline'>('connecting');
-  const [toastState, setToastState] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
 
   // Modals
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
@@ -70,8 +70,13 @@ export function NirvulWorkspace() {
   const [loading, setLoading] = useState(true);
 
   const showToast = useCallback((msg: string, type: 'success' | 'error' | 'info' = 'success') => {
-    setToastState({ msg, type });
-    setTimeout(() => setToastState(null), 5000);
+    if (type === 'error') {
+      siteToast.error(msg);
+    } else if (type === 'info') {
+      siteToast.message({ text: msg });
+    } else {
+      siteToast.success(msg);
+    }
   }, []);
 
   const rangeFor = useCallback((range: 'month' | 'last30' | 'last7' | 'custom'): { from: string; to: string } => {
@@ -524,38 +529,6 @@ export function NirvulWorkspace() {
                 Exit to Super Admin Console
               </button>
             </div>
-          </div>
-        )}
-
-        {/* Real-time Toast Banner */}
-        {toastState && (
-          <div
-            className={`p-3.5 rounded-[16px] flex items-center justify-between text-sm shadow-md border ${
-              toastState.type === 'error'
-                ? 'bg-rose-700 text-white border-rose-800'
-                : toastState.type === 'info'
-                ? 'bg-[#242424] text-white border-[#2b2b2b]'
-                : 'bg-[#242424] text-white border-[#2b2b2b]'
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  toastState.type === 'error'
-                    ? 'bg-rose-200'
-                    : toastState.type === 'info'
-                    ? 'bg-sky-300'
-                    : 'bg-[#6701e6]'
-                }`}
-              />
-              <span>{toastState.msg}</span>
-            </div>
-            <button
-              onClick={() => setToastState(null)}
-              className="text-white/80 hover:text-white text-sm px-2"
-            >
-              &times;
-            </button>
           </div>
         )}
 
