@@ -67,7 +67,13 @@ def _enforce_replay_window(request: Request) -> None:
 
 
 def _extract_delivery_id(request: Request) -> Optional[str]:
-    for hdr in ("x-shopify-webhook-id", "x-wc-webhook-delivery-id", "x-razorpay-event-id", "x-webhook-id"):
+    for hdr in (
+        "x-shopify-webhook-id",
+        "x-wc-webhook-delivery-id",
+        "x-razorpay-event-id",
+        "x-clearpay-event-id",
+        "x-webhook-id",
+    ):
         val = request.headers.get(hdr)
         if val and val.strip():
             return f"{hdr}:{val.strip()[:120]}"
@@ -799,13 +805,14 @@ async def razorpay_billing_webhook(request: Request):
 
     target_mid = int(invoice["merchant_id"])
     if evt in ("payment.captured", "order.paid"):
-        from app.api.billing import activate_razorpay_invoice_sync
+        from app.api.billing import activate_paid_subscription_invoice_sync
         method = str(pay_entity.get("method") or "card").upper()
-        activated = activate_razorpay_invoice_sync(
+        activated = activate_paid_subscription_invoice_sync(
             target_mid,
             invoice,
             rzp_order_id or "order_webhook",
             rzp_payment_id or "pay_webhook",
+            payment_method_col="card",
             method_label=f"Razorpay · {method}",
             actor="razorpay:webhook",
             billing_interval=notes.get("billing_interval"),
@@ -822,5 +829,101 @@ async def razorpay_billing_webhook(request: Request):
             "last_attempt_at": now_iso(),
         })
         return {"ok": True, "event": evt, "status": "failed"}
+
+    return {"ok": True, "event": evt, "received": True}
+
+
+@router.post("/clearpay")
+async def clearpay_self_hosted_webhook(request: Request):
+    """
+    Receives automated HMAC-SHA256 settlement webhooks for Clearbook Pay
+    (e.g. bank/UPI notification forwarder, SMS parser, or internal automation)
+    and idempotently activates the matching Clearbook subscription invoice.
+    """
+    from app.api.billing import (
+        activate_paid_subscription_invoice_sync,
+        get_self_hosted_webhook_secret,
+        parse_clearpay_invoice_metadata,
+    )
+
+    secret = get_self_hosted_webhook_secret()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Clearbook Pay webhook secret is not configured.")
+
+    raw_body = await request.body()
+    sig = request.headers.get("x-clearpay-signature")
+    if not _verify_hmac_hex(secret, raw_body, sig):
+        raise HTTPException(status_code=401, detail="Invalid Clearbook Pay webhook signature.")
+
+    try:
+        body = json.loads(raw_body.decode("utf-8") or "{}")
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON webhook body.")
+
+    evt = str(body.get("event") or body.get("status") or "payment.captured").lower()
+    raw_ref = str(body.get("ref_code") or body.get("reference") or "").strip().upper()
+    invoice_id_raw = body.get("invoice_id")
+    utr_val = str(body.get("utr") or body.get("transaction_id") or body.get("utr_number") or "").strip().upper()
+
+    if not str(invoice_id_raw or "").isdigit() and raw_ref.startswith("CBPAY-"):
+        tail = raw_ref.split("CBPAY-", 1)[1].split("-", 1)[0].strip()
+        if tail.isdigit():
+            invoice_id_raw = int(tail)
+
+    invoice = None
+    if str(invoice_id_raw or "").isdigit():
+        invoice = one("SELECT * FROM billing_invoices WHERE id = ?", int(invoice_id_raw))
+    if not invoice and raw_ref:
+        from app.db.session import all as db_all
+        candidates = db_all("SELECT * FROM billing_invoices ORDER BY id DESC LIMIT 100")
+        for row in candidates:
+            if raw_ref in str(row.get("payment_details") or "").upper():
+                invoice = row
+                break
+
+    if _is_duplicate_delivery("clearpay_billing", request, int(invoice["merchant_id"]) if invoice else None):
+        return {"ok": True, "duplicate": True, "event": evt}
+
+    if not invoice:
+        return {"ok": True, "ignored": True, "reason": "invoice_not_found", "event": evt}
+
+    meta = parse_clearpay_invoice_metadata(invoice)
+    target_mid = int(invoice["merchant_id"])
+    ref_code = meta["ref_code"]
+
+    if evt in ("payment.failed", "failed") and invoice.get("status") != "paid":
+        from app.db.session import update
+        reason = str(body.get("reason") or "Automated settlement check reported failure")[:120]
+        update("billing_invoices", int(invoice["id"]), {
+            "status": "failed",
+            "payment_details": f"Clearbook Pay [{ref_code}] · Failed: {reason}",
+            "last_attempt_at": now_iso(),
+        })
+        return {"ok": True, "event": evt, "status": "failed", "invoice_id": int(invoice["id"])}
+
+    if evt in ("payment.captured", "payment.settled", "payment.verified", "upi.credited", "captured", "paid"):
+        paid_minor = body.get("amount_minor")
+        if paid_minor is not None:
+            try:
+                if int(paid_minor) < int(invoice.get("amount") or 0):
+                    raise HTTPException(status_code=400, detail="Webhook amount_minor is less than invoice total.")
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Invalid amount_minor value.")
+
+        tx_ref = utr_val or meta.get("submitted_utr") or f"HOOK-{invoice['id']}"
+        rail_raw = str(body.get("rail") or meta.get("rail_label") or "UPI").strip()
+        activated = activate_paid_subscription_invoice_sync(
+            target_mid,
+            invoice,
+            ref_code,
+            tx_ref,
+            payment_method_col=invoice.get("payment_method") or "bank",
+            method_label=f"Clearbook Pay ({rail_raw})",
+            actor="clearpay:webhook",
+            billing_interval=meta.get("billing_interval"),
+            order_limit=meta.get("order_limit"),
+        )
+        event_bus.broadcast("billing_upgraded", {"invoice_id": int(invoice["id"]), "plan_id": activated["plan_id"]}, target_mid)
+        return {"ok": True, "event": evt, **activated}
 
     return {"ok": True, "event": evt, "received": True}

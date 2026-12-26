@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '@/lib/api';
+import { formatBillingAmount } from '@/lib/billingFormat';
 import { useCurrency } from '@/lib/currencyContext';
 import { RefreshIcon, CloseIcon, PlusIcon } from './icons';
 
@@ -76,6 +77,20 @@ export function AdminConsoleView({
   const [planSelection, setPlanSelection] = useState('growth');
   const [planSaving, setPlanSaving] = useState(false);
 
+  // Clearbook Pay Self-Hosted Gateway Config & Approval State
+  const [cpEnabled, setCpEnabled] = useState(true);
+  const [cpUpiId, setCpUpiId] = useState('');
+  const [cpPayeeName, setCpPayeeName] = useState('Clearbook Technologies');
+  const [cpBankName, setCpBankName] = useState('');
+  const [cpBankAccount, setCpBankAccount] = useState('');
+  const [cpBankIfsc, setCpBankIfsc] = useState('');
+  const [cpWalletLabel, setCpWalletLabel] = useState('');
+  const [cpWalletNumber, setCpWalletNumber] = useState('');
+  const [cpInstructions, setCpInstructions] = useState('');
+  const [cpWebhookSecret, setCpWebhookSecret] = useState('');
+  const [savingClearpay, setSavingClearpay] = useState(false);
+  const [processingClearpayId, setProcessingClearpayId] = useState<number | null>(null);
+
   const downloadCsv = (filename: string, headers: string[], rows: Array<Array<string | number>>) => {
     const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
@@ -142,8 +157,20 @@ export function AdminConsoleView({
         const res = await api.get('/api/admin/exceptions');
         setExceptionsData(res);
       } else if (currentTab === 'admin_billing' || currentTab === 'billing') {
-        const res = await api.get('/api/admin/billing');
+        const res = await api.get<any>('/api/admin/billing');
         setBillingData(res);
+        const gw = res?.self_hosted_gateway;
+        if (gw) {
+          setCpEnabled(gw.admin_enabled ?? gw.enabled ?? true);
+          setCpUpiId(gw.upi_id || '');
+          setCpPayeeName(gw.payee_name || 'Clearbook Technologies');
+          setCpBankName(gw.bank_name || '');
+          setCpBankAccount(gw.bank_account || '');
+          setCpBankIfsc(gw.bank_ifsc || '');
+          setCpWalletLabel(gw.wallet_label || '');
+          setCpWalletNumber(gw.wallet_number || '');
+          setCpInstructions(gw.instructions || '');
+        }
       } else if (currentTab === 'admin_jobs' || currentTab === 'jobs') {
         const res = await api.get('/api/admin/jobs');
         setJobsData(res);
@@ -234,6 +261,63 @@ export function AdminConsoleView({
       loadTab();
     } catch (err: any) {
       showToast(err.message || 'Failed to retry invoice');
+    }
+  };
+
+  const handleSaveClearpayConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingClearpay) return;
+    setSavingClearpay(true);
+    try {
+      await api.put('/api/admin/billing/self-hosted-config', {
+        enabled: cpEnabled,
+        upi_id: cpUpiId.trim(),
+        payee_name: cpPayeeName.trim(),
+        bank_name: cpBankName.trim(),
+        bank_account: cpBankAccount.trim(),
+        bank_ifsc: cpBankIfsc.trim(),
+        wallet_label: cpWalletLabel.trim(),
+        wallet_number: cpWalletNumber.trim(),
+        instructions: cpInstructions.trim(),
+        ...(cpWebhookSecret.trim() ? { webhook_secret: cpWebhookSecret.trim() } : {}),
+      });
+      setCpWebhookSecret('');
+      showToast('Clearbook Pay gateway configuration saved.');
+      loadTab();
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to update Clearbook Pay gateway configuration.');
+    } finally {
+      setSavingClearpay(false);
+    }
+  };
+
+  const handleApproveClearpayInvoice = async (invoiceId: number) => {
+    if (processingClearpayId) return;
+    setProcessingClearpayId(invoiceId);
+    try {
+      const res = await api.post<{ message?: string }>(`/api/admin/billing/self-hosted/${invoiceId}/approve`, {});
+      showToast(res?.message || `Invoice #${invoiceId} approved & plan activated`);
+      loadTab();
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to approve Clearbook Pay invoice');
+    } finally {
+      setProcessingClearpayId(null);
+    }
+  };
+
+  const handleRejectClearpayInvoice = async (invoiceId: number) => {
+    if (processingClearpayId) return;
+    setProcessingClearpayId(invoiceId);
+    try {
+      await api.post(`/api/admin/billing/self-hosted/${invoiceId}/reject`, {
+        reason: 'UTR / payment reference did not match statement',
+      });
+      showToast(`Invoice #${invoiceId} marked rejected`);
+      loadTab();
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to reject invoice');
+    } finally {
+      setProcessingClearpayId(null);
     }
   };
 
@@ -2009,6 +2093,226 @@ export function AdminConsoleView({
                 No SaaS plan tiers configured yet.
               </div>
             )}
+          </div>
+
+          {/* Clearbook Pay Self-Hosted Payment Gateway */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+            {/* Pending Verification Queue */}
+            <div className="xl:col-span-7 bg-white border border-[#DCE5DF] rounded-2xl p-5 shadow-[0_1px_2px_rgba(6,46,31,0.04)] flex flex-col gap-3">
+              <div className="border-b border-[#E5ECE8] pb-2.5 flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#0B291E]">
+                    Clearbook Pay — Pending Verifications ({billingData?.pending_self_hosted?.length || 0})
+                  </h3>
+                  <p className="text-[11px] text-[#516B61]">
+                    Approve incoming UPI / Bank UTR submissions to activate plans instantly with 0% gateway fees.
+                  </p>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E5ECE8] text-[#516B61] text-[10px] uppercase font-bold tracking-wider">
+                      <th className="py-2 pr-3">Workspace &amp; Ref</th>
+                      <th className="py-2 px-3">Plan</th>
+                      <th className="py-2 px-3 text-right">Amount</th>
+                      <th className="py-2 px-3">UTR / Proof</th>
+                      <th className="py-2 pl-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EEF3EF]">
+                    {billingData?.pending_self_hosted?.length ? (
+                      billingData.pending_self_hosted.map((p: any) => (
+                        <tr key={p.invoice_id} className="hover:bg-[#F6F9F7] transition">
+                          <td className="py-2.5 pr-3">
+                            <div className="font-semibold text-[#0B291E]">{p.merchant_name}</div>
+                            <div className="font-mono text-[10px] text-[#516B61]">
+                              {p.ref_code} · #{p.invoice_id}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-[#516B61] capitalize">
+                            {p.plan} ({p.billing_interval})
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono font-bold text-[#0B291E] whitespace-nowrap [font-variant-numeric:tabular-nums]">
+                            {formatBillingAmount(p.amount_poisha, p.currency || 'INR')}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {p.submitted_utr ? (
+                              <div className="flex flex-col">
+                                <span className="font-mono font-bold text-[#065F46]">{p.submitted_utr}</span>
+                                <span className="text-[10px] text-[#516B61]">
+                                  {p.rail_label}
+                                  {p.payer_name ? ` · ${p.payer_name}` : ''}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-amber-700 font-medium">Awaiting UTR</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={processingClearpayId === p.invoice_id}
+                                onClick={() => handleApproveClearpayInvoice(p.invoice_id)}
+                                className="px-2.5 py-1 rounded-lg bg-[#062E1F] text-white hover:bg-[#0D442F] text-[11px] font-semibold transition disabled:opacity-50"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                disabled={processingClearpayId === p.invoice_id}
+                                onClick={() => handleRejectClearpayInvoice(p.invoice_id)}
+                                className="px-2 py-1 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-[11px] font-semibold transition disabled:opacity-50"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={5} className="py-6 text-center text-xs text-[#516B61]">
+                          No pending Clearbook Pay verifications right now.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Receiver Gateway Configuration Form */}
+            <form
+              onSubmit={handleSaveClearpayConfig}
+              className="xl:col-span-5 bg-white border border-[#DCE5DF] rounded-2xl p-5 shadow-[0_1px_2px_rgba(6,46,31,0.04)] flex flex-col gap-3"
+            >
+              <div className="border-b border-[#E5ECE8] pb-2.5 flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#0B291E]">Clearbook Pay Gateway Setup</h3>
+                  <p className="text-[11px] text-[#516B61]">
+                    Direct UPI ID, Bank, or Wallet receiver shown on self-hosted <code className="font-mono">/pay</code> checkout.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B291E] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={cpEnabled}
+                    onChange={(e) => setCpEnabled(e.target.checked)}
+                    className="rounded border-[#CBD7CF]"
+                  />
+                  <span>Enabled</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-semibold text-[#0B291E]">Business UPI ID (VPA)</label>
+                  <input
+                    type="text"
+                    value={cpUpiId}
+                    onChange={(e) => setCpUpiId(e.target.value)}
+                    placeholder="merchant@okicici"
+                    className="px-2.5 py-1.5 border border-[#CBD7CF] rounded-xl font-mono text-xs bg-white text-[#0B291E]"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-semibold text-[#0B291E]">Payee Display Name</label>
+                  <input
+                    type="text"
+                    value={cpPayeeName}
+                    onChange={(e) => setCpPayeeName(e.target.value)}
+                    placeholder="Clearbook Technologies"
+                    className="px-2.5 py-1.5 border border-[#CBD7CF] rounded-xl text-xs bg-white text-[#0B291E]"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-semibold text-[#0B291E]">Bank Name</label>
+                  <input
+                    type="text"
+                    value={cpBankName}
+                    onChange={(e) => setCpBankName(e.target.value)}
+                    placeholder="HDFC / ICICI / City Bank"
+                    className="px-2.5 py-1.5 border border-[#CBD7CF] rounded-xl text-xs bg-white text-[#0B291E]"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-semibold text-[#0B291E]">Account Number</label>
+                  <input
+                    type="text"
+                    value={cpBankAccount}
+                    onChange={(e) => setCpBankAccount(e.target.value)}
+                    placeholder="50200012345678"
+                    className="px-2.5 py-1.5 border border-[#CBD7CF] rounded-xl font-mono text-xs bg-white text-[#0B291E]"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-semibold text-[#0B291E]">IFSC / SWIFT Code</label>
+                  <input
+                    type="text"
+                    value={cpBankIfsc}
+                    onChange={(e) => setCpBankIfsc(e.target.value)}
+                    placeholder="HDFC0000123"
+                    className="px-2.5 py-1.5 border border-[#CBD7CF] rounded-xl font-mono text-xs bg-white text-[#0B291E]"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[11px] font-semibold text-[#0B291E]">Wallet (Label / Number)</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={cpWalletLabel}
+                      onChange={(e) => setCpWalletLabel(e.target.value)}
+                      placeholder="bKash/PayNow"
+                      className="px-2 py-1.5 border border-[#CBD7CF] rounded-xl text-xs bg-white text-[#0B291E]"
+                    />
+                    <input
+                      type="text"
+                      value={cpWalletNumber}
+                      onChange={(e) => setCpWalletNumber(e.target.value)}
+                      placeholder="017..."
+                      className="px-2 py-1.5 border border-[#CBD7CF] rounded-xl font-mono text-xs bg-white text-[#0B291E]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1 text-xs">
+                <label className="text-[11px] font-semibold text-[#0B291E]">
+                  Auto-Settlement Webhook Secret (/webhooks/clearpay)
+                </label>
+                <input
+                  type="password"
+                  value={cpWebhookSecret}
+                  onChange={(e) => setCpWebhookSecret(e.target.value)}
+                  placeholder={
+                    billingData?.self_hosted_gateway?.webhook_secret_configured
+                      ? '•••••••• (configured — leave blank to keep existing)'
+                      : 'Optional HMAC-SHA256 secret for automated UTR webhook'
+                  }
+                  className="px-2.5 py-1.5 border border-[#CBD7CF] rounded-xl font-mono text-xs bg-white text-[#0B291E]"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <span className="text-[11px] text-[#516B61]">
+                  Status:{' '}
+                  <strong className="text-[#0B291E]">
+                    {billingData?.self_hosted_gateway?.enabled
+                      ? 'Live on Checkout'
+                      : 'Enter UPI ID or Bank Account'}
+                  </strong>
+                </span>
+                <button
+                  type="submit"
+                  disabled={savingClearpay}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#062E1F] hover:bg-[#0D442F] text-white text-xs font-semibold shadow-sm transition disabled:opacity-50"
+                >
+                  {savingClearpay ? 'Saving…' : 'Save Gateway'}
+                </button>
+              </div>
+            </form>
           </div>
 
           {/* Failed Collections Table */}

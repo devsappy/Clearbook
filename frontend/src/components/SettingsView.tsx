@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { api, apiSettings, formatTaka, getApiBaseUrl } from '@/lib/api';
+import { formatBillingAmount } from '@/lib/billingFormat';
 import { SUPPORTED_CURRENCIES, useCurrency } from '@/lib/currencyContext';
 import { FERNLY_ACCENTS, useAppTheme } from '@/lib/themeContext';
 import { useEscapeKey } from '@/lib/useEscapeKey';
@@ -9,9 +10,11 @@ import {
   BillingPlansResponse,
   CashAccountItem,
   MerchantSettingsResponse,
+  SelfHostedCheckoutSession,
 } from '@/types';
 import { CheckIcon, CloseIcon } from './icons';
-import { Check, CreditCard, Moon, Receipt, ShieldCheck, Sun } from 'lucide-react';
+import { ClearbookPayCheckout } from './ClearbookPayCheckout';
+import { ArrowLeft, Check, CreditCard, Moon, QrCode, Receipt, ShieldCheck, Sun } from 'lucide-react';
 
 interface RazorpayInstance {
   open: () => void;
@@ -43,18 +46,6 @@ function loadRazorpayScript(): Promise<boolean> {
     script.onerror = () => resolve(false);
     document.body.appendChild(script);
   });
-}
-
-function formatBillingAmount(minorUnits: number, currencyCode: string): string {
-  const code = (currencyCode || 'USD').toUpperCase();
-  const sym = code === 'INR' ? '₹' : code === 'BDT' ? '৳' : '$';
-  const major = (minorUnits || 0) / 100;
-  const decimals = Number.isInteger(major) ? 0 : 2;
-  const formatted = major.toLocaleString(code === 'INR' ? 'en-IN' : 'en-US', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-  return `${sym}${formatted}`;
 }
 
 interface SettingsViewProps {
@@ -119,6 +110,9 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
   const [checkoutCurrency, setCheckoutCurrency] = useState<'INR' | 'USD'>('INR');
   const [tierByPlan, setTierByPlan] = useState<Record<string, number>>({ max: 1, business: 2 });
   const [payingRazorpay, setPayingRazorpay] = useState(false);
+  const [gatewayMode, setGatewayMode] = useState<'clearpay' | 'razorpay'>('clearpay');
+  const [creatingClearpay, setCreatingClearpay] = useState(false);
+  const [clearpaySession, setClearpaySession] = useState<SelfHostedCheckoutSession | null>(null);
 
   // Editable Form States
   const [businessName, setBusinessName] = useState('');
@@ -153,8 +147,10 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
   useEscapeKey(
     cashModalOpen || upgradeModalOpen || invoicesModalOpen || (confirmDeleteOpen && !isClosingAccount),
     () => {
-      if (upgradeModalOpen && !payingRazorpay) setUpgradeModalOpen(false);
-      else if (invoicesModalOpen) setInvoicesModalOpen(false);
+      if (upgradeModalOpen && !payingRazorpay && !creatingClearpay) {
+        setUpgradeModalOpen(false);
+        setClearpaySession(null);
+      } else if (invoicesModalOpen) setInvoicesModalOpen(false);
       else if (cashModalOpen) setCashModalOpen(false);
       else if (confirmDeleteOpen && !isClosingAccount) setConfirmDeleteOpen(false);
     }
@@ -348,6 +344,27 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
     } catch (err: unknown) {
       setPayingRazorpay(false);
       setBillingNotice(err instanceof Error ? err.message : 'Failed to initialize Razorpay checkout.');
+    }
+  };
+
+  const handleStartClearpayCheckout = async () => {
+    if (!isOwner || creatingClearpay || payingRazorpay) return;
+    setBillingNotice(null);
+    setCreatingClearpay(true);
+    try {
+      const tierIdx = tierByPlan[selectedPlanId] ?? 0;
+      const sessionRes = await api.post<SelfHostedCheckoutSession>('/api/billing/self-hosted/create-session', {
+        plan_id: selectedPlanId,
+        billing_interval: billingInterval,
+        tier_index: tierIdx,
+        currency: checkoutCurrency,
+      });
+      setClearpaySession(sessionRes);
+      await loadBillingPlans();
+    } catch (err: unknown) {
+      setBillingNotice(err instanceof Error ? err.message : 'Unable to start Clearbook Pay session.');
+    } finally {
+      setCreatingClearpay(false);
     }
   };
 
@@ -1140,12 +1157,13 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
                     type="button"
                     onClick={() => {
                       setBillingNotice(null);
+                      setClearpaySession(null);
                       setUpgradeModalOpen(true);
                     }}
                     className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition"
                   >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    <span>Upgrade with Razorpay</span>
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>Upgrade Plan</span>
                   </button>
                 )}
               </div>
@@ -1401,14 +1419,19 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
         </div>
       )}
 
-      {/* Razorpay Upgrade Plan Modal */}
+      {/* Upgrade Plan Modal (Clearbook Pay Self-Hosted + Razorpay) */}
       {upgradeModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => !payingRazorpay && setUpgradeModalOpen(false)}
+          onClick={() => {
+            if (!payingRazorpay && !creatingClearpay) {
+              setUpgradeModalOpen(false);
+              setClearpaySession(null);
+            }
+          }}
           role="dialog"
           aria-modal="true"
-          aria-labelledby="razorpay-upgrade-title"
+          aria-labelledby="clearbook-upgrade-title"
         >
           <div
             className="bg-card text-card-foreground border border-border rounded-[24px] max-w-3xl w-full p-6 shadow-[var(--fy-pop)] flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
@@ -1416,17 +1439,34 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
           >
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-border/70">
               <div>
-                <h3 id="razorpay-upgrade-title" className="text-base font-bold text-foreground">
-                  Upgrade Clearbook Plan via Razorpay
-                </h3>
+                <div className="flex items-center gap-2">
+                  {clearpaySession && (
+                    <button
+                      type="button"
+                      onClick={() => setClearpaySession(null)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground px-2 py-1 rounded-lg hover:bg-muted transition"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Plans</span>
+                    </button>
+                  )}
+                  <h3 id="clearbook-upgrade-title" className="text-base font-bold text-foreground">
+                    {clearpaySession ? 'Clearbook Pay — Self-Hosted Checkout' : 'Upgrade Clearbook Plan'}
+                  </h3>
+                </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Instant activation via UPI, debit/credit cards, netbanking, and wallets.
+                  {clearpaySession
+                    ? 'Scan the UPI QR code or pay via bank/wallet and submit your UTR reference.'
+                    : 'Choose Clearbook Pay (0% fee Direct UPI QR / Bank) or Razorpay.'}
                 </p>
               </div>
               <button
                 type="button"
-                disabled={payingRazorpay}
-                onClick={() => setUpgradeModalOpen(false)}
+                disabled={payingRazorpay || creatingClearpay}
+                onClick={() => {
+                  setUpgradeModalOpen(false);
+                  setClearpaySession(null);
+                }}
                 aria-label="Close upgrade modal"
                 className="text-muted-foreground hover:text-foreground p-1.5 rounded-lg fy-focus"
               >
@@ -1434,42 +1474,120 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
               </button>
             </div>
 
-            {/* Billing interval + Currency controls */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex rounded-xl bg-muted p-1 border border-border/60">
-                {(['monthly', 'yearly'] as const).map((interval) => (
+            {clearpaySession ? (
+              <ClearbookPayCheckout
+                session={clearpaySession}
+                compact
+                onSessionUpdate={(next) => {
+                  setClearpaySession(next);
+                }}
+                onPaid={async () => {
+                  await Promise.all([loadData(), loadBillingPlans()]);
+                  onRefresh?.();
+                  if (showToast) {
+                    showToast(`Upgraded to Clearbook ${clearpaySession.plan_name} cleanly!`, 'success');
+                  }
+                }}
+                onDoneNavigate={async () => {
+                  setClearpaySession(null);
+                  setUpgradeModalOpen(false);
+                  await Promise.all([loadData(), loadBillingPlans()]);
+                  onRefresh?.();
+                }}
+              />
+            ) : (
+              <>
+                {/* Gateway Selector */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
-                    key={interval}
                     type="button"
-                    onClick={() => setBillingInterval(interval)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                      billingInterval === interval
-                        ? 'bg-card text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
+                    onClick={() => {
+                      setGatewayMode('clearpay');
+                      setBillingNotice(null);
+                    }}
+                    className={`rounded-2xl border p-3 text-left transition flex items-start justify-between gap-2 ${
+                      gatewayMode === 'clearpay'
+                        ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                        : 'border-border bg-background/50 hover:border-foreground/30'
                     }`}
                   >
-                    {interval === 'yearly' ? 'Yearly (Save up to 60%)' : 'Monthly'}
+                    <div className="flex items-start gap-2.5">
+                      <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                        <QrCode className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-foreground">Clearbook Pay (Self-Hosted)</div>
+                        <div className="text-[11px] text-muted-foreground">Direct UPI QR · Bank Transfer · 0% Fee</div>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-bold">
+                      {billingData?.self_hosted_gateway?.enabled ? 'Ready' : 'Setup'}
+                    </span>
                   </button>
-                ))}
-              </div>
 
-              <div className="inline-flex rounded-xl bg-muted p-1 border border-border/60">
-                {(['INR', 'USD'] as const).map((cur) => (
                   <button
-                    key={cur}
                     type="button"
-                    onClick={() => setCheckoutCurrency(cur)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                      checkoutCurrency === cur
-                        ? 'bg-card text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
+                    onClick={() => {
+                      setGatewayMode('razorpay');
+                      setBillingNotice(null);
+                    }}
+                    className={`rounded-2xl border p-3 text-left transition flex items-start justify-between gap-2 ${
+                      gatewayMode === 'razorpay'
+                        ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                        : 'border-border bg-background/50 hover:border-foreground/30'
                     }`}
                   >
-                    {cur === 'INR' ? 'INR (₹ · UPI / Card)' : 'USD ($ · Intl Card)'}
+                    <div className="flex items-start gap-2.5">
+                      <div className="w-8 h-8 rounded-xl bg-muted text-foreground flex items-center justify-center shrink-0">
+                        <CreditCard className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-foreground">Razorpay Checkout</div>
+                        <div className="text-[11px] text-muted-foreground">Instant Cards · Netbanking · Wallets</div>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-muted text-muted-foreground px-2 py-0.5 text-[10px] font-bold">
+                      {billingData?.razorpay_configured ? 'Ready' : 'Keys'}
+                    </span>
                   </button>
-                ))}
-              </div>
-            </div>
+                </div>
+
+                {/* Billing interval + Currency controls */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="inline-flex rounded-xl bg-muted p-1 border border-border/60">
+                    {(['monthly', 'yearly'] as const).map((interval) => (
+                      <button
+                        key={interval}
+                        type="button"
+                        onClick={() => setBillingInterval(interval)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                          billingInterval === interval
+                            ? 'bg-card text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {interval === 'yearly' ? 'Yearly (Save up to 60%)' : 'Monthly'}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="inline-flex rounded-xl bg-muted p-1 border border-border/60">
+                    {(['INR', 'USD'] as const).map((cur) => (
+                      <button
+                        key={cur}
+                        type="button"
+                        onClick={() => setCheckoutCurrency(cur)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                          checkoutCurrency === cur
+                            ? 'bg-card text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {cur === 'INR' ? 'INR (₹ · UPI / Card)' : 'USD ($ · Intl)'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
             {billingLoading && !billingData ? (
               <div className="py-10 text-center text-xs text-muted-foreground">Loading Clearbook plan catalog…</div>
@@ -1553,32 +1671,53 @@ export function SettingsView({ merchant, userRole, onRefresh, showToast }: Setti
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border/70">
-              <span className="text-[11px] text-muted-foreground">
-                {billingData?.razorpay_configured
-                  ? 'Secured by Razorpay HMAC-SHA256 verification.'
-                  : 'Server keys missing: add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Vercel.'}
-              </span>
-              <div className="flex items-center gap-2 ml-auto">
-                <button
-                  type="button"
-                  disabled={payingRazorpay}
-                  onClick={() => setUpgradeModalOpen(false)}
-                  className="px-3.5 py-2 border border-border rounded-xl text-xs font-semibold text-foreground hover:bg-muted"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={payingRazorpay || !billingData}
-                  onClick={handlePayWithRazorpay}
-                  className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-50"
-                >
-                  <CreditCard className="w-3.5 h-3.5" />
-                  <span>{payingRazorpay ? 'Opening Razorpay…' : 'Pay with Razorpay'}</span>
-                </button>
-              </div>
-            </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border/70">
+                  <span className="text-[11px] text-muted-foreground">
+                    {gatewayMode === 'clearpay'
+                      ? billingData?.self_hosted_gateway?.enabled
+                        ? 'Zero third-party fees · Direct UPI QR & Bank transfer.'
+                        : 'Configure your UPI ID or Bank account in Admin Console -> Billing & Plans.'
+                      : billingData?.razorpay_configured
+                      ? 'Secured by Razorpay HMAC-SHA256 verification.'
+                      : 'Server keys missing: add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Vercel.'}
+                  </span>
+                  <div className="flex items-center gap-2 ml-auto">
+                    <button
+                      type="button"
+                      disabled={payingRazorpay || creatingClearpay}
+                      onClick={() => {
+                        setUpgradeModalOpen(false);
+                        setClearpaySession(null);
+                      }}
+                      className="px-3.5 py-2 border border-border rounded-xl text-xs font-semibold text-foreground hover:bg-muted"
+                    >
+                      Cancel
+                    </button>
+                    {gatewayMode === 'clearpay' ? (
+                      <button
+                        type="button"
+                        disabled={creatingClearpay || !billingData}
+                        onClick={handleStartClearpayCheckout}
+                        className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                        <span>{creatingClearpay ? 'Creating Checkout…' : 'Continue with Clearbook Pay'}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={payingRazorpay || !billingData}
+                        onClick={handlePayWithRazorpay}
+                        className="px-4 py-2 bg-[#062E1F] hover:bg-[#0B3B28] text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        <span>{payingRazorpay ? 'Opening Razorpay…' : 'Pay with Razorpay'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

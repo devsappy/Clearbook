@@ -1079,9 +1079,56 @@ export interface BillingInvoiceItem {
   created_at: string;
 }
 
+export interface SelfHostedGatewayConfig {
+  gateway_name: string;
+  enabled: boolean;
+  admin_enabled?: boolean;
+  configured: boolean;
+  upi_id: string;
+  payee_name: string;
+  bank_name: string;
+  bank_account: string;
+  bank_ifsc: string;
+  wallet_label: string;
+  wallet_number: string;
+  instructions: string;
+  supports_upi: boolean;
+  supports_bank: boolean;
+  supports_wallet: boolean;
+  webhook_secret_configured?: boolean;
+}
+
+export interface SelfHostedCheckoutSession {
+  ok: boolean;
+  invoice_id: number;
+  merchant_id: number;
+  merchant_name: string;
+  ref_code: string;
+  session_token: string;
+  checkout_url: string;
+  plan_id: string;
+  plan_name: string;
+  billing_interval: 'monthly' | 'yearly';
+  order_limit: number;
+  amount_minor: number;
+  currency: 'INR' | 'USD' | string;
+  upi_inr_minor: number;
+  usd_to_inr_rate: number;
+  status: 'paid' | 'failed' | 'pending' | 'cancelled' | string;
+  proof_submitted: boolean;
+  submitted_utr?: string | null;
+  payment_details: string;
+  paid_at?: string | null;
+  created_at?: string;
+  upi_uri?: string | null;
+  gateway: SelfHostedGatewayConfig;
+  message?: string;
+}
+
 export interface BillingPlansResponse {
   razorpay_configured: boolean;
   razorpay_key_id: string | null;
+  self_hosted_gateway?: SelfHostedGatewayConfig;
   usd_to_inr_rate: number;
   default_checkout_currency: 'INR' | 'USD';
   current_plan: {

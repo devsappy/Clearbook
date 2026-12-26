@@ -87,6 +87,23 @@ class CreateAnnouncementInput(BaseModel):
     target_audience: str = "all_tenants"
     send_whatsapp: bool = False
 
+
+class SelfHostedGatewayConfigInput(BaseModel):
+    enabled: Optional[bool] = None
+    upi_id: Optional[str] = None
+    payee_name: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_account: Optional[str] = None
+    bank_ifsc: Optional[str] = None
+    wallet_label: Optional[str] = None
+    wallet_number: Optional[str] = None
+    instructions: Optional[str] = None
+    webhook_secret: Optional[str] = None
+
+
+class SelfHostedRejectInput(BaseModel):
+    reason: Optional[str] = "Payment reference could not be verified"
+
 def to_iso_str(val: Any) -> Optional[str]:
     if val is None:
         return None
@@ -1171,6 +1188,38 @@ def get_billing_dashboard(current: Dict[str, Any] = Depends(require_admin)):
     churn_joined = one("SELECT COUNT(*) as c FROM merchants WHERE created_at >= ?", add_days(today(), -30) + "T00:00:00Z")["c"]
     churn_pct = round((churn_left * 100.0) / total_m, 1)
 
+    from app.api.billing import get_self_hosted_gateway_config, parse_clearpay_invoice_metadata
+
+    pending_raw = all("""
+        SELECT bi.*, m.name as merchant_name, m.plan as current_plan
+        FROM billing_invoices bi
+        JOIN merchants m ON bi.merchant_id = m.id
+        WHERE bi.status = 'pending' AND bi.payment_details LIKE 'Clearbook Pay%'
+        ORDER BY bi.id DESC
+    """)
+    pending_self_hosted = []
+    for row in pending_raw:
+        meta = parse_clearpay_invoice_metadata(row)
+        pending_self_hosted.append({
+            "invoice_id": int(row["id"]),
+            "merchant_id": int(row["merchant_id"]),
+            "merchant_name": row.get("merchant_name") or f"Workspace #{row['merchant_id']}",
+            "plan_id": row.get("plan_id"),
+            "plan": str(row.get("plan_id") or row.get("current_plan") or "pro").capitalize(),
+            "amount_poisha": int(row.get("amount") or 0),
+            "amount_taka": round(int(row.get("amount") or 0) / 100.0, 2),
+            "currency": meta["currency"],
+            "billing_interval": meta["billing_interval"],
+            "ref_code": meta["ref_code"],
+            "submitted_utr": meta["submitted_utr"],
+            "proof_submitted": meta["proof_submitted"],
+            "rail_label": meta["rail_label"],
+            "payer_name": meta["payer_name"],
+            "payment_details": row.get("payment_details") or "",
+            "created_at": to_iso_str(row.get("created_at")),
+            "last_attempt_at": to_iso_str(row.get("last_attempt_at")),
+        })
+
     return {
         "mrr": mrr_stat,
         "mrr_poisha": mrr_stat,
@@ -1192,8 +1241,111 @@ def get_billing_dashboard(current: Dict[str, Any] = Depends(require_admin)):
         "plans": plans_list,
         "failed_collections": failed_table,
         "at_risk_poisha": failed_total,
-        "at_risk_taka": round(failed_total / 100.0, 2)
+        "at_risk_taka": round(failed_total / 100.0, 2),
+        "self_hosted_gateway": get_self_hosted_gateway_config(include_secret_flag=True),
+        "pending_self_hosted": pending_self_hosted,
     }
+
+
+@router.put("/billing/self-hosted-config")
+def update_self_hosted_gateway_config(
+    data: SelfHostedGatewayConfigInput,
+    current: Dict[str, Any] = Depends(require_admin),
+):
+    from app.api.billing import save_self_hosted_gateway_config
+
+    actor = f"user:{current['user']['id']}"
+    patch = data.model_dump(exclude_none=True)
+    updated = save_self_hosted_gateway_config(patch, actor)
+
+    audit_details = {k: v for k, v in patch.items() if k != "webhook_secret"}
+    if "webhook_secret" in patch:
+        audit_details["webhook_secret_updated"] = bool(patch["webhook_secret"].strip())
+
+    log_audit(
+        merchant_id=None,
+        action="admin_update_clearpay_gateway",
+        actor=actor,
+        entity="system_config",
+        entity_id="clearpay_gateway",
+        details=audit_details,
+    )
+    return {"ok": True, "self_hosted_gateway": updated}
+
+
+@router.post("/billing/self-hosted/{invoice_id}/approve")
+def approve_self_hosted_invoice(invoice_id: int, current: Dict[str, Any] = Depends(require_admin)):
+    from app.api.billing import activate_paid_subscription_invoice_sync, parse_clearpay_invoice_metadata
+
+    inv = one("SELECT * FROM billing_invoices WHERE id = ?", invoice_id)
+    if not inv:
+        raise HTTPException(status_code=404, detail="Billing invoice not found")
+
+    meta = parse_clearpay_invoice_metadata(inv)
+    actor = f"user:{current['user']['id']}"
+    tx_ref = meta["submitted_utr"] or f"ADMIN-{invoice_id}"
+    activated = activate_paid_subscription_invoice_sync(
+        int(inv["merchant_id"]),
+        inv,
+        meta["ref_code"],
+        tx_ref,
+        payment_method_col=inv.get("payment_method") or "bank",
+        method_label=f"Clearbook Pay ({meta['rail_label']})",
+        actor=actor,
+        billing_interval=meta["billing_interval"],
+        order_limit=meta["order_limit"],
+    )
+
+    log_audit(
+        merchant_id=int(inv["merchant_id"]),
+        action="admin_approve_clearpay_invoice",
+        actor=actor,
+        entity="billing_invoices",
+        entity_id=str(invoice_id),
+        details={
+            "ref_code": meta["ref_code"],
+            "tx_ref": tx_ref,
+            "plan_id": activated["plan_id"],
+        },
+    )
+    return {
+        "ok": True,
+        "message": f"Invoice #{invoice_id} approved — {activated['plan_name']} activated.",
+        **activated,
+    }
+
+
+@router.post("/billing/self-hosted/{invoice_id}/reject")
+def reject_self_hosted_invoice(
+    invoice_id: int,
+    data: Optional[SelfHostedRejectInput] = None,
+    current: Dict[str, Any] = Depends(require_admin),
+):
+    from app.api.billing import parse_clearpay_invoice_metadata
+
+    inv = one("SELECT * FROM billing_invoices WHERE id = ?", invoice_id)
+    if not inv:
+        raise HTTPException(status_code=404, detail="Billing invoice not found")
+    if inv.get("status") == "paid":
+        raise HTTPException(status_code=400, detail="Cannot reject an already-paid invoice.")
+
+    meta = parse_clearpay_invoice_metadata(inv)
+    reason = ((data.reason if data else None) or "Payment reference could not be verified").strip()[:120]
+    update("billing_invoices", invoice_id, {
+        "status": "failed",
+        "payment_details": f"Clearbook Pay [{meta['ref_code']}] · Rejected: {reason}",
+        "last_attempt_at": now_iso(),
+    })
+
+    log_audit(
+        merchant_id=int(inv["merchant_id"]),
+        action="admin_reject_clearpay_invoice",
+        actor=f"user:{current['user']['id']}",
+        entity="billing_invoices",
+        entity_id=str(invoice_id),
+        details={"ref_code": meta["ref_code"], "reason": reason},
+    )
+    return {"ok": True, "invoice_id": invoice_id, "status": "failed"}
 
 @router.post("/billing/retry/{invoice_id}")
 def retry_invoice_collection(invoice_id: int, current: Dict[str, Any] = Depends(require_admin)):
