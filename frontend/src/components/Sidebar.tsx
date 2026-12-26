@@ -22,6 +22,8 @@ import {
   Menu,
   MessageSquare,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plug,
   Receipt,
   ScanBarcode,
@@ -63,6 +65,8 @@ interface SidebarProps {
   mobileOpen?: boolean;
   onMobileClose?: () => void;
   onMobileOpen?: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 interface NavItemConfig {
@@ -132,8 +136,17 @@ export function Sidebar({
   mobileOpen = false,
   onMobileClose,
   onMobileOpen,
+  collapsed,
+  onToggleCollapse,
 }: SidebarProps) {
   const [storeMenuOpen, setStoreMenuOpen] = useState(false);
+  const [localCollapsed, setLocalCollapsed] = useState(false);
+  const isCollapsed = collapsed ?? localCollapsed;
+  const isCompact = isCollapsed && !mobileOpen;
+  const handleToggleCollapse = () => {
+    if (onToggleCollapse) onToggleCollapse();
+    else setLocalCollapsed((prev) => !prev);
+  };
   const role = user?.role || 'agency_owner';
   const isAdminOrSuper = role === 'super_admin' || role === 'admin';
   const isAdminConsole =
@@ -217,19 +230,32 @@ export function Sidebar({
   const renderNavItem = (item: NavItemConfig, activeOverride?: boolean) => {
     const isActive = activeOverride ?? currentTab === item.id;
     const Icon = item.icon;
+    const badgeTone =
+      item.id === 'attention' || item.id === 'admin_exceptions'
+        ? 'bg-[var(--fy-amber-bg)] text-[var(--fy-amber)]'
+        : 'bg-[var(--fy-soft)] text-[var(--fy-strong)]';
+
     return (
       <li key={item.id} className="relative">
         {isActive && (
           <span
             aria-hidden="true"
-            className="absolute -left-5 top-1/2 h-7 w-[5px] -translate-y-1/2 rounded-r-[5px] bg-[var(--fy-700)]"
+            className={`absolute top-1/2 -translate-y-1/2 rounded-r-[5px] bg-[var(--fy-700)] ${
+              isCompact ? '-left-2 h-6 w-[4px]' : '-left-5 h-7 w-[5px]'
+            }`}
           />
         )}
         <button
           type="button"
           onClick={() => onTabChange(item.id)}
           aria-current={isActive ? 'page' : undefined}
-          className={`fy-focus relative flex w-full items-center gap-2.5 rounded-[12px] px-2.5 py-1.5 text-[13.5px] transition-colors ${
+          aria-label={item.label}
+          title={item.badge ? `${item.label} (${item.badge})` : item.label}
+          className={`fy-focus relative flex items-center transition-colors ${
+            isCompact
+              ? 'mx-auto h-10 w-11 justify-center rounded-[12px] px-0'
+              : 'w-full gap-2.5 rounded-[12px] px-2.5 py-1.5 text-[13.5px]'
+          } ${
             isActive
               ? 'font-semibold text-foreground bg-card border border-border/50 shadow-[0_1px_2px_rgb(19_26_21/0.04)]'
               : 'font-medium text-muted-foreground border border-transparent hover:text-foreground hover:bg-card/65'
@@ -242,19 +268,23 @@ export function Sidebar({
             strokeWidth={isActive ? 2.1 : 1.75}
             aria-hidden="true"
           />
-          <span className="truncate">{item.label}</span>
-          {item.badge ? (
+          {!isCompact && <span className="truncate">{item.label}</span>}
+          {!isCompact ? (
+            item.badge ? (
+              <span className={`ml-auto rounded-full px-2 py-[1px] text-[11px] font-semibold ${badgeTone}`}>
+                {item.badge}
+              </span>
+            ) : item.dot ? (
+              <span className="ml-auto h-2 w-2 rounded-full bg-[var(--fy-rose)] shrink-0" />
+            ) : null
+          ) : item.badge ? (
             <span
-              className={`ml-auto rounded-full px-2 py-[1px] text-[11px] font-semibold ${
-                item.id === 'attention' || item.id === 'admin_exceptions'
-                  ? 'bg-[var(--fy-amber-bg)] text-[var(--fy-amber)]'
-                  : 'bg-[var(--fy-soft)] text-[var(--fy-strong)]'
-              }`}
+              className={`absolute -right-1 -top-1 min-w-[16px] h-[16px] rounded-full px-1 text-[9.5px] font-bold leading-[16px] text-center shadow-sm ${badgeTone}`}
             >
-              {item.badge}
+              {item.badge > 99 ? '99+' : item.badge}
             </span>
           ) : item.dot ? (
-            <span className="ml-auto h-2 w-2 rounded-full bg-[var(--fy-rose)] shrink-0" />
+            <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--fy-rose)] shrink-0" />
           ) : null}
         </button>
       </li>
@@ -272,34 +302,59 @@ export function Sidebar({
 
       <aside
         aria-label="Primary navigation"
-        className={`no-print fixed lg:static top-2.5 bottom-2.5 left-2.5 lg:top-auto lg:bottom-auto lg:left-auto z-50 flex w-[264px] shrink-0 select-none flex-col rounded-[26px] bg-muted border border-border/60 shadow-[var(--fy-shadow)] transition-[transform,visibility] duration-300 ease-in-out lg:h-full ${
+        className={`no-print fixed lg:static top-2.5 bottom-2.5 left-2.5 lg:top-auto lg:bottom-auto lg:left-auto z-50 flex w-[264px] shrink-0 select-none flex-col rounded-[26px] bg-muted border border-border/60 shadow-[var(--fy-shadow)] transition-[transform,visibility,width] duration-300 ease-in-out lg:h-full ${
+          isCompact ? 'lg:w-[76px]' : 'lg:w-[264px]'
+        } ${
           mobileOpen
             ? 'translate-x-0 visible pointer-events-auto'
             : '-translate-x-[120%] invisible pointer-events-none lg:translate-x-0 lg:visible lg:pointer-events-auto'
         }`}
       >
         {/* Brand Header */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-3">
+        <div
+          className={
+            isCompact
+              ? 'flex flex-col items-center gap-2.5 px-2 pt-4 pb-2'
+              : 'flex items-center justify-between px-5 pt-5 pb-3'
+          }
+        >
           <button
             type="button"
             onClick={() => onTabChange(isAdminConsole ? 'admin_overview' : 'dashboard')}
-            className="fy-focus flex items-center gap-2.5 rounded-xl text-left"
+            title="Clearbook"
+            aria-label="Clearbook Home"
+            className="fy-focus flex items-center gap-2.5 rounded-xl text-left min-w-0"
           >
-            <FernlyLeafLogo className="h-[34px] w-[34px] text-[var(--fy-mark)] shrink-0" />
-            <div className="flex flex-col">
-              <span className="text-[21px] font-bold leading-none tracking-[-0.03em] text-foreground">
-                Clearbook
-              </span>
-              <span className="text-[11.5px] font-medium text-muted-foreground mt-0.5">
-                {isAdminConsole ? 'Super admin console' : 'Commerce & books'}
-              </span>
-            </div>
+            <FernlyLeafLogo
+              className={`${isCompact ? 'h-[32px] w-[32px]' : 'h-[34px] w-[34px]'} text-[var(--fy-mark)] shrink-0`}
+            />
+            {!isCompact && (
+              <div className="flex flex-col min-w-0">
+                <span className="text-[21px] font-bold leading-none tracking-[-0.03em] text-foreground">
+                  Clearbook
+                </span>
+                <span className="text-[11.5px] font-medium text-muted-foreground mt-0.5 truncate">
+                  {isAdminConsole ? 'Super admin console' : 'Commerce & books'}
+                </span>
+              </div>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleCollapse}
+            className="fy-focus hidden lg:inline-flex h-8 w-8 rounded-full bg-card border border-border text-muted-foreground hover:text-foreground hover:border-[var(--fy-line)] items-center justify-center transition shrink-0"
+            title={isCompact ? 'Expand sidebar' : 'Minimize sidebar'}
+            aria-label={isCompact ? 'Expand sidebar' : 'Minimize sidebar'}
+            aria-expanded={!isCompact}
+          >
+            {isCompact ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
           </button>
 
           <button
             type="button"
             onClick={onMobileClose}
-            className="fy-focus lg:hidden h-9 w-9 rounded-full bg-card border border-border text-foreground flex items-center justify-center"
+            className="fy-focus lg:hidden h-9 w-9 rounded-full bg-card border border-border text-foreground flex items-center justify-center shrink-0"
             title="Close menu"
             aria-label="Close menu"
           >
@@ -308,55 +363,86 @@ export function Sidebar({
         </div>
 
         {/* Store / Platform Card */}
-        <div className="px-4 pb-3">
+        <div className={isCompact ? 'px-2 pb-2' : 'px-4 pb-3'}>
           {isAdminConsole ? (
-            <div className="rounded-[18px] bg-card border border-border p-3 flex flex-col gap-1 shadow-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  Live control
-                </span>
-                <span className="rounded-full bg-[var(--fy-amber-bg)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--fy-amber)] flex items-center gap-1">
-                  <Shield className="w-3 h-3" />
-                  Super Admin
-                </span>
+            isCompact ? (
+              <div
+                title="Clearbook Platform — Super Admin"
+                className="relative mx-auto flex h-11 w-11 items-center justify-center rounded-[16px] bg-card border border-border shadow-sm"
+              >
+                <Shield className="w-4 h-4 text-[var(--fy-amber)]" />
+                <span className="absolute right-1.5 top-1.5 w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               </div>
-              <span className="text-[14.5px] font-semibold text-foreground tracking-tight">
-                Clearbook Platform
-              </span>
-              <span className="text-[11.5px] text-muted-foreground">Multi-tenant accounting &amp; ops</span>
-            </div>
+            ) : (
+              <div className="rounded-[18px] bg-card border border-border p-3 flex flex-col gap-1 shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    Live control
+                  </span>
+                  <span className="rounded-full bg-[var(--fy-amber-bg)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--fy-amber)] flex items-center gap-1">
+                    <Shield className="w-3 h-3" />
+                    Super Admin
+                  </span>
+                </div>
+                <span className="text-[14.5px] font-semibold text-foreground tracking-tight">
+                  Clearbook Platform
+                </span>
+                <span className="text-[11.5px] text-muted-foreground">Multi-tenant accounting &amp; ops</span>
+              </div>
+            )
           ) : (
             <div className="relative">
-              <button
-                type="button"
-                onClick={() => setStoreMenuOpen((o) => !o)}
-                className="fy-focus w-full text-left rounded-[18px] bg-card border border-border p-3 hover:border-[var(--fy-line)] transition flex flex-col gap-1.5 shadow-sm"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[14.5px] font-semibold text-foreground truncate">{activeStoreName}</span>
-                  <span className="rounded-full bg-[var(--fy-soft)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--fy-text)] shrink-0">
-                    {displayPlan}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-[12px] text-muted-foreground">
-                  <span className="inline-flex items-center gap-1 font-medium">
-                    {countOfStores} {countOfStores === 1 ? 'store' : 'stores'}
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 font-medium capitalize">
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        liveStatus === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground'
-                      }`}
-                    />
-                    {liveStatus}
-                  </span>
-                </div>
-              </button>
+              {isCompact ? (
+                <button
+                  type="button"
+                  onClick={() => setStoreMenuOpen((o) => !o)}
+                  title={`${activeStoreName} (${displayPlan}) • ${liveStatus}`}
+                  aria-label={`${activeStoreName} store switcher`}
+                  className="fy-focus relative mx-auto flex h-11 w-11 items-center justify-center rounded-[16px] bg-card border border-border hover:border-[var(--fy-line)] text-sm font-bold text-foreground shadow-sm transition"
+                >
+                  <span>{activeStoreName.slice(0, 1).toUpperCase()}</span>
+                  <span
+                    className={`absolute right-1.5 top-1.5 w-2 h-2 rounded-full ${
+                      liveStatus === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground'
+                    }`}
+                  />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setStoreMenuOpen((o) => !o)}
+                  className="fy-focus w-full text-left rounded-[18px] bg-card border border-border p-3 hover:border-[var(--fy-line)] transition flex flex-col gap-1.5 shadow-sm"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[14.5px] font-semibold text-foreground truncate">{activeStoreName}</span>
+                    <span className="rounded-full bg-[var(--fy-soft)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--fy-text)] shrink-0">
+                      {displayPlan}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[12px] text-muted-foreground">
+                    <span className="inline-flex items-center gap-1 font-medium">
+                      {countOfStores} {countOfStores === 1 ? 'store' : 'stores'}
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-medium capitalize">
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          liveStatus === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground'
+                        }`}
+                      />
+                      {liveStatus}
+                    </span>
+                  </div>
+                </button>
+              )}
 
               {storeMenuOpen && (
-                <div className="absolute top-full left-0 right-0 mt-1.5 z-50 rounded-[18px] bg-card p-2 shadow-[var(--fy-pop)] flex flex-col gap-1">
+                <div
+                  className={`absolute z-50 rounded-[18px] bg-card p-2 shadow-[var(--fy-pop)] flex flex-col gap-1 ${
+                    isCompact ? 'left-[calc(100%+10px)] top-0 w-[228px]' : 'top-full left-0 right-0 mt-1.5'
+                  }`}
+                >
                   <span className="text-[10.5px] uppercase font-bold text-muted-foreground tracking-wider px-2.5 py-1">
                     Your stores ({defaultStoresList.length})
                   </span>
@@ -404,14 +490,22 @@ export function Sidebar({
         </div>
 
         {/* Scrollable Navigation Sections */}
-        <div className="fy-scroll flex-1 overflow-y-auto px-5 py-1 flex flex-col gap-4">
+        <div
+          className={`fy-scroll flex-1 overflow-y-auto py-1 flex flex-col ${
+            isCompact ? 'px-2 gap-2' : 'px-5 gap-4'
+          }`}
+        >
           {isAdminConsole ? (
-            navSectionsAdmin.map((sec) => (
+            navSectionsAdmin.map((sec, idx) => (
               <div key={sec.title}>
-                <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--fy-faint)]">
-                  {sec.title}
-                </p>
-                <ul className="space-y-0.5">
+                {!isCompact ? (
+                  <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--fy-faint)]">
+                    {sec.title}
+                  </p>
+                ) : idx > 0 ? (
+                  <div className="my-1.5 mx-2 h-px bg-border/70" aria-hidden="true" />
+                ) : null}
+                <ul className={isCompact ? 'space-y-1' : 'space-y-0.5'}>
                   {sec.items.map((item) =>
                     renderNavItem(
                       item,
@@ -426,88 +520,149 @@ export function Sidebar({
           ) : (
             <>
               <div>
-                <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--fy-faint)]">
-                  Menu
-                </p>
-                <ul className="space-y-0.5">{navItemsMenu.map((item) => renderNavItem(item))}</ul>
+                {!isCompact && (
+                  <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--fy-faint)]">
+                    Menu
+                  </p>
+                )}
+                <ul className={isCompact ? 'space-y-1' : 'space-y-0.5'}>
+                  {navItemsMenu.map((item) => renderNavItem(item))}
+                </ul>
               </div>
 
               <div>
-                <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--fy-faint)]">
-                  General
-                </p>
-                <ul className="space-y-0.5">{navItemsGeneral.map((item) => renderNavItem(item))}</ul>
+                {!isCompact ? (
+                  <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--fy-faint)]">
+                    General
+                  </p>
+                ) : (
+                  <div className="my-1.5 mx-2 h-px bg-border/70" aria-hidden="true" />
+                )}
+                <ul className={isCompact ? 'space-y-1' : 'space-y-0.5'}>
+                  {navItemsGeneral.map((item) => renderNavItem(item))}
+                </ul>
               </div>
             </>
           )}
         </div>
 
         {/* Fernly Organic Swirl Summary Card + Account Footer */}
-        <div className="p-4 pt-2 flex flex-col gap-3">
-          {!isAdminConsole && (
-            <div className="fy-swirl rounded-[18px] p-4 hidden sm:block">
-              <div className="flex items-center justify-between text-[10.5px] uppercase tracking-[0.09em] text-white/70 font-semibold">
-                <span>Fulfillment</span>
-                <span>{openOrdersCount} active</span>
-              </div>
-              <p className="mt-1.5 text-[15px] font-semibold leading-snug text-white">
-                {clampedDeliveryPct}% Delivery Rate
-              </p>
-              <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/20">
-                <span
-                  className="block h-full rounded-full bg-[#9be2bc] transition-all duration-700"
-                  style={{ width: `${clampedDeliveryPct}%` }}
-                />
-              </div>
+        <div className={isCompact ? 'px-2 pb-3 pt-2 flex flex-col items-center gap-2.5' : 'p-4 pt-2 flex flex-col gap-3'}>
+          {!isAdminConsole &&
+            (isCompact ? (
               <button
                 type="button"
                 onClick={() => onTabChange('orders')}
-                className="fy-focus fy-primary mt-3 w-full rounded-full py-2 text-[13px] font-semibold text-white inline-flex items-center justify-center gap-1.5 shadow-sm"
+                title={`Fulfillment: ${clampedDeliveryPct}% Delivery Rate (${openOrdersCount} active) — Open Orders Board`}
+                aria-label="Open Orders Board"
+                className="fy-focus fy-swirl hidden sm:flex h-11 w-11 flex-col items-center justify-center rounded-[16px] text-white shadow-sm hover:opacity-95 transition"
               >
-                <span>Open Orders Board</span>
+                <span className="text-[10.5px] font-bold leading-none">{clampedDeliveryPct}%</span>
+                <span className="mt-1 h-1 w-6 overflow-hidden rounded-full bg-white/25">
+                  <span
+                    className="block h-full rounded-full bg-[#9be2bc]"
+                    style={{ width: `${clampedDeliveryPct}%` }}
+                  />
+                </span>
+              </button>
+            ) : (
+              <div className="fy-swirl rounded-[18px] p-4 hidden sm:block">
+                <div className="flex items-center justify-between text-[10.5px] uppercase tracking-[0.09em] text-white/70 font-semibold">
+                  <span>Fulfillment</span>
+                  <span>{openOrdersCount} active</span>
+                </div>
+                <p className="mt-1.5 text-[15px] font-semibold leading-snug text-white">
+                  {clampedDeliveryPct}% Delivery Rate
+                </p>
+                <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/20">
+                  <span
+                    className="block h-full rounded-full bg-[#9be2bc] transition-all duration-700"
+                    style={{ width: `${clampedDeliveryPct}%` }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onTabChange('orders')}
+                  className="fy-focus fy-primary mt-3 w-full rounded-full py-2 text-[13px] font-semibold text-white inline-flex items-center justify-center gap-1.5 shadow-sm"
+                >
+                  <span>Open Orders Board</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+
+          {isAdminOrSuper &&
+            (isCompact ? (
+              <button
+                type="button"
+                onClick={() => onTabChange(isAdminConsole ? 'dashboard' : 'admin_overview')}
+                title={isAdminConsole ? 'Store Dashboard' : 'Super Admin Console'}
+                aria-label={isAdminConsole ? 'Store Dashboard' : 'Super Admin Console'}
+                className="fy-focus fy-ghost flex h-10 w-11 items-center justify-center rounded-[14px] transition"
+              >
+                {isAdminConsole ? <LayoutDashboard className="w-4 h-4" /> : <Shield className="w-4 h-4" />}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onTabChange(isAdminConsole ? 'dashboard' : 'admin_overview')}
+                className="fy-focus fy-ghost w-full rounded-full py-2 px-3.5 text-[12.5px] font-semibold flex items-center justify-between transition"
+              >
+                <span>{isAdminConsole ? 'Store Dashboard' : 'Super Admin Console'}</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
               </button>
-            </div>
-          )}
+            ))}
 
-          {isAdminOrSuper && (
-            <button
-              type="button"
-              onClick={() => onTabChange(isAdminConsole ? 'dashboard' : 'admin_overview')}
-              className="fy-focus fy-ghost w-full rounded-full py-2 px-3.5 text-[12.5px] font-semibold flex items-center justify-between transition"
-            >
-              <span>{isAdminConsole ? 'Store Dashboard' : 'Super Admin Console'}</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          <div className="flex items-center justify-between gap-2 rounded-[16px] bg-card border border-border px-2.5 py-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+          {isCompact ? (
+            <div className="flex w-11 flex-col items-center gap-2 rounded-[16px] bg-card border border-border py-2">
               <div
-                className="h-8 w-8 rounded-full flex items-center justify-center text-[11px] font-bold text-[#131a15] shrink-0"
+                title={`${user?.name || 'User'} — ${
+                  isAdminConsole ? 'Super admin' : user?.role_label || (role === 'agency_owner' ? 'Owner' : role)
+                }`}
+                className="h-7 w-7 rounded-full flex items-center justify-center text-[10.5px] font-bold text-[#131a15] shrink-0"
                 style={{ background: '#f4c9b4' }}
               >
                 {initials}
               </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-[12.5px] font-semibold text-foreground truncate leading-tight">
-                  {user?.name || (isAdminConsole ? 'Platform Admin' : 'User')}
-                </span>
-                <span className="text-[11px] text-muted-foreground capitalize truncate leading-tight mt-0.5">
-                  {isAdminConsole ? 'Super admin' : user?.role_label || (role === 'agency_owner' ? 'Owner' : role)}
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={onSignOut}
+                title="Sign out"
+                aria-label="Sign out"
+                className="fy-focus h-7 w-7 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition shrink-0"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onSignOut}
-              title="Sign out"
-              aria-label="Sign out"
-              className="fy-focus h-8 w-8 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition shrink-0"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded-[16px] bg-card border border-border px-2.5 py-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="h-8 w-8 rounded-full flex items-center justify-center text-[11px] font-bold text-[#131a15] shrink-0"
+                  style={{ background: '#f4c9b4' }}
+                >
+                  {initials}
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="text-[12.5px] font-semibold text-foreground truncate leading-tight">
+                    {user?.name || (isAdminConsole ? 'Platform Admin' : 'User')}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground capitalize truncate leading-tight mt-0.5">
+                    {isAdminConsole ? 'Super admin' : user?.role_label || (role === 'agency_owner' ? 'Owner' : role)}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onSignOut}
+                title="Sign out"
+                aria-label="Sign out"
+                className="fy-focus h-8 w-8 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition shrink-0"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 

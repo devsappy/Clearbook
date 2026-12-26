@@ -59,6 +59,7 @@ export function NirvulWorkspace() {
   const [whatsAppOpen, setWhatsAppOpen] = useState(false);
   const [tenantSwitcherOpen, setTenantSwitcherOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   // Data
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
@@ -250,12 +251,31 @@ export function NirvulWorkspace() {
       if (tabParam) {
         setCurrentTab(tabParam);
       }
+      try {
+        if (localStorage.getItem('clearbook_sidebar_collapsed') === 'true') {
+          setSidebarCollapsed(true);
+        }
+      } catch {
+        // Ignore storage restrictions
+      }
       if (pendingTab) {
         const t = setTimeout(() => sessionStorage.removeItem('nirvul_pending_tab'), 1500);
         return () => clearTimeout(t);
       }
     }
   }, []);
+
+  const handleToggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('clearbook_sidebar_collapsed', next ? 'true' : 'false');
+      } catch {
+        // Ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   const handleTabChange = (tab: string) => {
     setCurrentTab(tab);
@@ -382,6 +402,8 @@ export function NirvulWorkspace() {
         mobileOpen={mobileMenuOpen}
         onMobileClose={() => setMobileMenuOpen(false)}
         onMobileOpen={() => setMobileMenuOpen(true)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={handleToggleSidebar}
       />
 
       {/* 2. Right Workspace Column: Fernly Top Header + Scrollable Main Canvas */}
