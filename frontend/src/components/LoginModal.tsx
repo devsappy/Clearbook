@@ -5,6 +5,7 @@ import { api } from '@/lib/api';
 import { User } from '@/types';
 import { ErrorCard } from './ui/toast';
 import { ClearbookLogo } from './ClearbookLogo';
+import LoadingState from './ui/loading-state';
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -86,9 +87,9 @@ export function LoginModal({ isOpen, onLoginSuccess }: LoginModalProps) {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-[#025033] text-[#FFFFFF] font-bold text-xs py-2.5 rounded-xl transition hover:bg-[#05572F] mt-1 shadow-sm"
+            className="w-full bg-[#025033] text-[#FFFFFF] font-bold text-xs py-2.5 rounded-xl transition hover:bg-[#05572F] mt-1 shadow-sm flex items-center justify-center disabled:opacity-90"
           >
-            {loading ? 'Authenticating...' : 'Sign in with credentials'}
+            {loading ? <LoadingState label="Signing in" variant="Drive" tone="inverse" /> : 'Sign in with credentials'}
           </button>
         </form>
       </div>

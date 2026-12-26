@@ -11,6 +11,7 @@ import { Input as InputPrimitive } from "@base-ui/react/input";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 import { ClearbookLogo } from "@/components/ClearbookLogo";
+import LoadingState from "@/components/ui/loading-state";
 
 export const DEFAULT_LOGIN_BACKGROUND =
   "https://cdn.21st.dev/assets/mirror/68/68d24504d3c160c3868a6b394c374bb41ca824619c63e89ef54ef0ae06de347c.png";
@@ -446,6 +447,9 @@ function OAuthButtons({
   googleLabel: string;
   loading: boolean;
 }) {
+  const [oauthRedirect, setOauthRedirect] = useState<"google" | "apple" | null>(null);
+  const busy = loading || oauthRedirect !== null;
+
   return (
     <>
       <FieldSeparator>Or continue with</FieldSeparator>
@@ -455,26 +459,42 @@ function OAuthButtons({
             variant="outline"
             size="lg"
             type="button"
-            disabled={loading}
+            disabled={busy}
+            className="disabled:opacity-90"
             onClick={() => {
+              setOauthRedirect("apple");
               if (typeof window !== "undefined") window.location.href = appleSsoHref;
             }}
           >
-            <SiApple />
-            <span className="font-normal">Apple</span>
+            {oauthRedirect === "apple" ? (
+              <LoadingState label="Connecting Apple" variant="Dots" />
+            ) : (
+              <>
+                <SiApple />
+                <span className="font-normal">Apple</span>
+              </>
+            )}
           </Button>
         )}
         <Button
           variant="outline"
           size="lg"
           type="button"
-          disabled={loading}
+          disabled={busy}
+          className="disabled:opacity-90"
           onClick={() => {
+            setOauthRedirect("google");
             if (typeof window !== "undefined") window.location.href = googleSsoHref;
           }}
         >
-          <GoogleMark />
-          <span className="font-medium">{appleEnabled ? "Google" : googleLabel}</span>
+          {oauthRedirect === "google" ? (
+            <LoadingState label="Connecting Google" variant="Dots" />
+          ) : (
+            <>
+              <GoogleMark />
+              <span className="font-medium">{appleEnabled ? "Google" : googleLabel}</span>
+            </>
+          )}
         </Button>
       </Field>
     </>
@@ -640,8 +660,8 @@ export function LoginForm({
             )}
 
             <Field className="mt-1">
-              <Button type="submit" size="lg" disabled={loading}>
-                {loading ? "Signing in..." : "Login"}
+              <Button type="submit" size="lg" disabled={loading} className="disabled:opacity-95">
+                {loading ? <LoadingState label="Signing in" variant="Drive" tone="primary" /> : "Login"}
               </Button>
             </Field>
 
@@ -767,8 +787,8 @@ export function LoginForm({
             </div>
 
             <Field className="mt-1">
-              <Button type="submit" size="lg" disabled={loading}>
-                {loading ? "Creating account..." : "Create Account"}
+              <Button type="submit" size="lg" disabled={loading} className="disabled:opacity-95">
+                {loading ? <LoadingState label="Creating account" variant="Dots" tone="primary" /> : "Create Account"}
               </Button>
             </Field>
 
@@ -812,8 +832,8 @@ export function LoginForm({
                 required
               />
             </Field>
-            <Button type="submit" size="lg" disabled={loading}>
-              {loading ? "Requesting token..." : "Request Reset Token"}
+            <Button type="submit" size="lg" disabled={loading} className="disabled:opacity-95">
+              {loading ? <LoadingState label="Requesting token" variant="Orbit" tone="primary" /> : "Request Reset Token"}
             </Button>
           </form>
 
@@ -841,8 +861,8 @@ export function LoginForm({
                   required
                 />
               </Field>
-              <Button type="submit" size="lg" disabled={loading}>
-                {loading ? "Updating..." : "Update Password"}
+              <Button type="submit" size="lg" disabled={loading} className="disabled:opacity-95">
+                {loading ? <LoadingState label="Updating password" variant="Drive" tone="primary" /> : "Update Password"}
               </Button>
             </form>
           )}

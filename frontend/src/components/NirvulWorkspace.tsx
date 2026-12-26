@@ -40,6 +40,7 @@ import { realtime } from '@/lib/events';
 import { InfoIcon, MenuIcon, PauseIcon, PlayIcon } from '@/components/icons';
 import { NirvulAuthScreen } from '@/components/NirvulAuthScreen';
 import { siteToast } from '@/components/ui/toast';
+import LoadingState from '@/components/ui/loading-state';
 
 export function NirvulWorkspace() {
   const router = useRouter();
@@ -305,9 +306,8 @@ export function NirvulWorkspace() {
   if (!user) {
     if (loading) {
       return (
-        <div className="min-h-screen bg-[#F6F8F7] flex flex-col items-center justify-center gap-3">
-          <div className="w-8 h-8 rounded-full border-2 border-slate-200 border-t-[#064E3B] animate-spin" />
-          <span className="text-sm font-semibold text-slate-600">Loading...</span>
+        <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6">
+          <LoadingState label="Signing in" variant="Drive" />
         </div>
       );
     }
@@ -534,9 +534,8 @@ export function NirvulWorkspace() {
 
         {/* Loading state placeholder */}
         {loading && !dashboard && !currentTab.startsWith('admin_') && currentTab !== 'users_overview' && user.role !== 'super_admin' ? (
-          <div className="py-24 flex flex-col items-center justify-center gap-3.5 text-slate-600">
-            <div className="w-9 h-9 rounded-full border-2 border-slate-200 border-t-[#064E3B] animate-spin" />
-            <span className="text-sm font-medium">Loading ledger &amp; cash accounts...</span>
+          <div className="py-24 flex flex-col items-center justify-center">
+            <LoadingState label="Loading workspace" variant="Dots" />
           </div>
         ) : currentTab === 'admin_cockpit' ? (
           <DeveloperCockpit

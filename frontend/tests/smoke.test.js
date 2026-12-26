@@ -37,6 +37,7 @@ const requiredFiles = [
   'src/components/ui/spinner-1.tsx',
   'src/components/ui/button-1.tsx',
   'src/components/ui/toast.tsx',
+  'src/components/ui/loading-state.tsx',
   'src/sections/pricing/App.jsx',
   'src/sections/pricing/style.css',
   'src/sections/header-navigation/App.jsx',
